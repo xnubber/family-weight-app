@@ -15,7 +15,7 @@ import {
   sendTestNotification,
   updateNotificationSettings
 } from '../services/notifications.js';
-import { createEl, openModal, playSoftFade, showToast } from '../utils/dom.js';
+import { createEl, openModal, playSoftFade, showConfirmDialog, showToast } from '../utils/dom.js';
 import { createIcon } from '../utils/icons.js';
 import { createAvatarNode, resolveMemberAvatar } from '../utils/avatars.js';
 import { isMemberPrivacyEnabled, lockAllMembers, memberHasPrivacyPin } from '../utils/privacy.js';
@@ -30,6 +30,7 @@ import {
 import {
   LANGUAGE_DISPLAY_NAMES,
   detectDeviceLocale,
+  ensureLocaleLoaded,
   getActiveLocale,
   getLanguageSetting,
   setLanguageSetting,
@@ -515,8 +516,9 @@ export function initSettings({
 
   const langSelect = document.getElementById('select-language');
   if (langSelect) {
-    langSelect.onchange = () => {
+    langSelect.onchange = async () => {
       setLanguageSetting(langSelect.value);
+      await ensureLocaleLoaded();
       onPreferencesChange({ type: 'language' });
       showToast(t('settings.languageUpdated'));
     };
@@ -618,7 +620,13 @@ export function initSettings({
     fileInput.onchange = async () => {
       const file = fileInput.files?.[0];
       if (!file) return;
-      if (!window.confirm(t('backup.importConfirm'))) {
+      const confirmed = await showConfirmDialog({
+        title: t('confirm.defaultTitle'),
+        message: t('backup.importConfirm'),
+        confirmLabel: t('confirm.continueBtn'),
+        danger: true
+      });
+      if (!confirmed) {
         fileInput.value = '';
         return;
       }
@@ -644,7 +652,13 @@ export function initSettings({
   const clearAllBtn = document.getElementById('btn-local-clear-all');
   if (clearAllBtn) {
     clearAllBtn.onclick = async () => {
-      if (!window.confirm(t('backup.clearAllConfirm'))) return;
+      const confirmed = await showConfirmDialog({
+        title: t('confirm.deleteTitle'),
+        message: t('backup.clearAllConfirm'),
+        confirmLabel: t('confirm.deleteBtn'),
+        danger: true
+      });
+      if (!confirmed) return;
       try {
         await DataService.clearAllLocalData();
         clearFamilyCache();

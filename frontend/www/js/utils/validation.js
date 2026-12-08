@@ -30,7 +30,7 @@ export function isValidFamilyCode(code) {
 
 export function generateFamilyCode() {
   const bytes = new Uint8Array(16);
-  window.crypto.getRandomValues(bytes);
+  globalThis.crypto.getRandomValues(bytes);
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `fam-${hex}`;
 }

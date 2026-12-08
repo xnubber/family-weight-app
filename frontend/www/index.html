@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <!-- 嚴格內容安全政策（正式上線時可將 connect-src 中的 https: 進一步鎖定為您的正式 API 網域） -->
   <meta
     http-equiv="Content-Security-Policy"
@@ -17,6 +17,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles.css" />
+  <script src="./theme-boot.js"></script>
   <script src="./vendor/chart.umd.min.js" defer></script>
   <script src="./edition.js" defer></script>
   <script src="./config.js" defer></script>
@@ -69,7 +70,7 @@
   </header>
 
   <!-- 狀態提示條 (Toast) -->
-  <div id="toast" class="toast-banner hidden fixed top-16 left-1/2 z-50 max-w-[calc(100vw-2rem)] text-center px-4 py-2 rounded-full text-xs font-medium text-linen shadow-soft"></div>
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true" class="toast-banner hidden fixed top-16 left-1/2 z-50 max-w-[calc(100vw-2rem)] text-center px-4 py-2 rounded-full text-xs font-medium text-linen shadow-soft"></div>
 
   <!-- 手機左／右邊緣滑動返回指示器 -->
   <div id="swipe-back-indicator" class="swipe-back-indicator" aria-hidden="true"></div>
@@ -452,7 +453,7 @@
 
   <!-- 底部導覽列（4 分頁：總覽／統計／家庭／設定，緊貼底部並內含系統安全區留白） -->
   <nav class="app-bottom-nav fixed inset-x-0 bg-linen/95 backdrop-blur border-t border-oat-200 flex items-center justify-around text-[12px] text-ink-400 z-30">
-    <button type="button" data-tab="overview" class="nav-btn tab-active flex flex-col items-center gap-0.5 min-w-[4rem]">
+    <button type="button" data-tab="overview" aria-current="page" class="nav-btn tab-active flex flex-col items-center gap-0.5 min-w-[4rem]">
       <span class="nav-icon-wrap w-9 h-6 rounded-full flex items-center justify-center transition-colors">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 11.2L12 4.5l8 6.7" />
@@ -502,10 +503,10 @@
   <div id="ad-banner-spacer" class="ad-banner-spacer hidden" aria-hidden="true"></div>
 
   <!-- 彈窗：新增紀錄（支援批量與單筆切換，含體重與小孩身高成長紀錄） -->
-  <div id="modal-record" class="modal-overlay hidden fixed inset-0 bg-ink/35 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-4">
+  <div id="modal-record" role="dialog" aria-modal="true" aria-labelledby="rec-modal-title" class="modal-overlay hidden fixed inset-0 bg-ink/35 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-4">
     <form id="form-record" novalidate class="modal-sheet bg-linen border border-oat-200 w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-soft">
       <div class="flex justify-between items-center">
-        <h3 data-i18n="record.title" class="font-semibold text-base text-ink tracking-wide">新增紀錄</h3>
+        <h3 id="rec-modal-title" data-i18n="record.title" class="font-semibold text-base text-ink tracking-wide">新增紀錄</h3>
         <div class="flex bg-oat-100 border border-oat-200 p-1 rounded-xl text-xs font-medium">
           <button type="button" id="btn-rec-mode-batch" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-linen text-sage-700 shadow-sm">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -590,7 +591,7 @@
   </div>
 
   <!-- 彈窗：新增 / 編輯成員（含 12 款文青頭像自由選擇） -->
-  <div id="modal-member" class="modal-overlay hidden fixed inset-0 bg-ink/35 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-4">
+  <div id="modal-member" role="dialog" aria-modal="true" aria-labelledby="mem-modal-title" class="modal-overlay hidden fixed inset-0 bg-ink/35 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-4">
     <form id="form-member" class="modal-sheet bg-linen border border-oat-200 w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-soft">
       <h3 id="mem-modal-title" data-i18n="memberModal.addTitle" class="font-semibold text-base text-ink tracking-wide">新增成員</h3>
       <input type="hidden" id="mem-id" />
@@ -744,7 +745,7 @@
   </div>
 
   <!-- 彈窗：個人資訊與編輯（內建自動健康指標、頭像更換與隱私鎖） -->
-  <div id="modal-profile" class="modal-overlay hidden fixed inset-0 bg-ink/35 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-4">
+  <div id="modal-profile" role="dialog" aria-modal="true" aria-labelledby="prof-title" class="modal-overlay hidden fixed inset-0 bg-ink/35 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-4">
     <form id="form-profile" class="modal-sheet bg-linen border border-oat-200 w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-soft">
       <div class="flex justify-between items-center gap-2 border-b border-oat-200 pb-3">
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -941,7 +942,7 @@
   </div>
 
   <!-- 彈窗：獨立體重隱私設定（不離開個人資訊檢視面板） -->
-  <div id="modal-privacy" class="modal-overlay hidden fixed inset-0 bg-ink/40 backdrop-blur-[2px] z-[55] flex items-center justify-center p-4">
+  <div id="modal-privacy" role="dialog" aria-modal="true" aria-labelledby="priv-modal-title" class="modal-overlay hidden fixed inset-0 bg-ink/40 backdrop-blur-[2px] z-[55] flex items-center justify-center p-4">
     <form id="form-privacy" class="modal-sheet bg-linen border border-oat-200 w-full max-w-sm max-h-[85vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-soft">
       <div class="flex items-center gap-3 border-b border-oat-200 pb-3">
         <div class="w-10 h-10 shrink-0 rounded-full bg-sage-50 border border-sage-200 text-sage-700 flex items-center justify-center" aria-hidden="true">
@@ -997,7 +998,7 @@
   </div>
 
   <!-- 彈窗：個人 4 位數 PIN 隱私解鎖 -->
-  <div id="modal-pin" class="modal-overlay hidden fixed inset-0 bg-ink/45 backdrop-blur-[2px] z-[60] flex items-center justify-center p-4">
+  <div id="modal-pin" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title" class="modal-overlay hidden fixed inset-0 bg-ink/45 backdrop-blur-[2px] z-[60] flex items-center justify-center p-4">
     <form id="form-pin" class="modal-sheet bg-linen border border-oat-200 w-full max-w-xs rounded-3xl p-5 space-y-4 shadow-soft">
       <div class="flex flex-col items-center text-center space-y-2">
         <div class="w-11 h-11 rounded-full bg-sage-50 border border-sage-200 text-sage-700 flex items-center justify-center" aria-hidden="true">
@@ -1023,10 +1024,10 @@
   </div>
 
   <!-- 彈窗：隱私權政策與健康免責聲明（離線可讀，並附外部隱私權網頁連結） -->
-  <div id="modal-legal" class="modal-overlay hidden fixed inset-0 bg-ink/40 backdrop-blur-[2px] z-[55] flex items-end sm:items-center justify-center p-4">
+  <div id="modal-legal" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title" class="modal-overlay hidden fixed inset-0 bg-ink/40 backdrop-blur-[2px] z-[55] flex items-end sm:items-center justify-center p-4">
     <div class="modal-sheet bg-linen border border-oat-200 w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-soft">
       <div class="flex justify-between items-center gap-2">
-        <h3 data-i18n="legal.modalTitle" class="font-semibold text-base text-ink tracking-wide">隱私權政策與免責聲明</h3>
+        <h3 id="legal-modal-title" data-i18n="legal.modalTitle" class="font-semibold text-base text-ink tracking-wide">隱私權政策與免責聲明</h3>
         <button type="button" data-i18n-aria-label="common.close" aria-label="關閉" class="btn-close-modal w-8 h-8 rounded-full bg-oat-100 hover:bg-oat-200 text-ink-600 flex items-center justify-center shrink-0">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
@@ -1057,10 +1058,10 @@
   </div>
 
   <!-- 彈窗：關於此 APP -->
-  <div id="modal-about" class="modal-overlay hidden fixed inset-0 bg-ink/40 backdrop-blur-[2px] z-[55] flex items-end sm:items-center justify-center p-4">
+  <div id="modal-about" role="dialog" aria-modal="true" aria-labelledby="about-modal-title" class="modal-overlay hidden fixed inset-0 bg-ink/40 backdrop-blur-[2px] z-[55] flex items-end sm:items-center justify-center p-4">
     <div class="modal-sheet bg-linen border border-oat-200 w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-soft">
       <div class="flex justify-between items-center gap-2">
-        <h3 data-i18n="aboutModal.title" class="font-semibold text-base text-ink tracking-wide">關於此 APP</h3>
+        <h3 id="about-modal-title" data-i18n="aboutModal.title" class="font-semibold text-base text-ink tracking-wide">關於此 APP</h3>
         <button type="button" data-i18n-aria-label="common.close" aria-label="關閉" class="btn-close-modal w-8 h-8 rounded-full bg-oat-100 hover:bg-oat-200 text-ink-600 flex items-center justify-center shrink-0">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
@@ -1109,6 +1110,20 @@
       <div class="flex items-center gap-2 pt-1">
         <a href="https://github.com/xnubber/family-weight-app/issues" target="_blank" rel="noopener noreferrer" data-i18n="aboutModal.feedbackBtn" class="flex-1 text-center py-2.5 px-3 rounded-xl bg-oat-100 hover:bg-oat-200 text-ink-700 border border-oat-200 text-xs font-medium">意見回饋</a>
         <button type="button" data-i18n="common.close" class="btn-close-modal flex-1 py-2.5 px-3 rounded-xl bg-sage-600 text-linen text-xs font-medium">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗：統一確認對話框（全面取代原生 window.confirm，一致適配 4 主題與無障礙焦點控制） -->
+  <div id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message" class="modal-overlay hidden fixed inset-0 bg-ink/45 backdrop-blur-[2px] z-[70] flex items-center justify-center p-4">
+    <div class="modal-sheet bg-linen border border-oat-200 w-full max-w-xs rounded-3xl p-5 space-y-4 shadow-soft">
+      <div class="space-y-1.5">
+        <h3 id="confirm-modal-title" data-i18n="confirm.defaultTitle" class="font-semibold text-base text-ink leading-snug">請確認操作</h3>
+        <p id="confirm-modal-message" class="text-xs text-ink-500 leading-relaxed whitespace-pre-line break-words"></p>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" id="btn-confirm-cancel" data-i18n="common.cancel" class="flex-1 py-2.5 bg-oat-100 hover:bg-oat-200 text-ink-700 rounded-xl text-sm font-medium">取消</button>
+        <button type="button" id="btn-confirm-ok" data-i18n="confirm.continueBtn" class="flex-1 py-2.5 bg-sage-600 text-linen rounded-xl text-sm font-medium">確定</button>
       </div>
     </div>
   </div>

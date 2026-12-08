@@ -1,4 +1,4 @@
-import { state } from '../state.js';
+import { state, getMemberRecords, getMemberHeightRecords } from '../state.js';
 import { createEl } from '../utils/dom.js';
 import { createIcon } from '../utils/icons.js';
 import {
@@ -479,7 +479,7 @@ export function renderOverview({ onSelectMember, onReorderMembers = null, onTogg
   const unitLabel = getWeightUnitLabel();
 
   const cards = state.appData.members.map((m) => {
-    const recs = state.appData.records.filter((r) => r.member_id === m.id);
+    const recs = getMemberRecords(m.id);
     const latest = recs[recs.length - 1];
     const prev = recs[recs.length - 2];
     const diffNum = latest && prev ? Number((latest.weight_kg - prev.weight_kg).toFixed(2)) : null;
@@ -488,9 +488,7 @@ export function renderOverview({ onSelectMember, onReorderMembers = null, onTogg
     const goalProgress = calculateGoalProgress(recs, m.target_weight);
     const isHuman = m.type === 'human';
     const isHeightTracked = isHuman && Boolean(m.track_height);
-    const heightRecs = isHeightTracked
-      ? (state.appData.heightRecords || []).filter((r) => r.member_id === m.id)
-      : [];
+    const heightRecs = isHeightTracked ? getMemberHeightRecords(m.id) : [];
     const latestHeightRec = heightRecs[heightRecs.length - 1] || null;
     const prevHeightRec = heightRecs[heightRecs.length - 2] || null;
     const latestHeightVal = latestHeightRec

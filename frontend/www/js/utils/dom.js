@@ -35,12 +35,73 @@ export function updateSyncIndicator({ pendingCount = 0, isFetching = false } = {
   }
 }
 
-// 彈窗平滑進出場控制（使用 token 避免快速重複開關導致閃爍或誤藏）
+// 彈窗平滑進出場、無障礙焦點陷阱（Focus Trap）與背景捲動鎖定
 const modalCloseTimers = new WeakMap();
 const MODAL_EXIT_MS = 220;
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])'
+].join(', ');
+
+const openModalOrder = [];
+let lastFocusedBeforeModal = null;
+let focusTrapBound = false;
 
 function resolveModalEl(modalOrId) {
   return typeof modalOrId === 'string' ? document.getElementById(modalOrId) : modalOrId;
+}
+
+function getFocusableElements(container) {
+  if (!container || typeof container.querySelectorAll !== 'function') return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.closest?.('.hidden')) return false;
+    return !el.disabled && el.tabIndex !== -1;
+  });
+}
+
+function syncBodyScrollLock() {
+  if (typeof document === 'undefined' || !document.body) return;
+  const hasAnyOpen = openModalOrder.length > 0;
+  document.body.classList.toggle('modal-scroll-locked', hasAnyOpen);
+}
+
+function bindGlobalFocusTrap() {
+  if (focusTrapBound || typeof document === 'undefined') return;
+  focusTrapBound = true;
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || openModalOrder.length === 0) return;
+    const topModal = openModalOrder[openModalOrder.length - 1];
+    if (!topModal || !isModalOpen(topModal)) return;
+
+    const focusables = getFocusableElements(topModal);
+    if (focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
+
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+
+    if (!topModal.contains(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+      return;
+    }
+
+    if (e.shiftKey && active === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
 }
 
 export function isModalOpen(modalOrId) {
@@ -52,12 +113,24 @@ export function isModalOpen(modalOrId) {
 export function openModal(modalOrId) {
   const modal = resolveModalEl(modalOrId);
   if (!modal) return;
+  bindGlobalFocusTrap();
+
   const prevTimer = modalCloseTimers.get(modal);
   if (prevTimer) {
     clearTimeout(prevTimer);
     modalCloseTimers.delete(modal);
   }
+
   const alreadyVisible = !modal.classList.contains('hidden') && (modal.classList.contains('is-open') || modal.dataset.modalOpen === '1');
+  if (openModalOrder.length === 0 && typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+    lastFocusedBeforeModal = document.activeElement;
+  }
+
+  const existingIdx = openModalOrder.indexOf(modal);
+  if (existingIdx !== -1) openModalOrder.splice(existingIdx, 1);
+  openModalOrder.push(modal);
+  syncBodyScrollLock();
+
   modal.classList.remove('hidden');
   modal.dataset.modalOpen = '1';
   if (alreadyVisible) return;
@@ -84,6 +157,10 @@ export function closeModal(modalOrId) {
   const prevTimer = modalCloseTimers.get(modal);
   if (prevTimer) clearTimeout(prevTimer);
 
+  const idx = openModalOrder.indexOf(modal);
+  if (idx !== -1) openModalOrder.splice(idx, 1);
+  syncBodyScrollLock();
+
   delete modal.dataset.modalOpen;
   modal.classList.remove('is-open');
   const timer = setTimeout(() => {
@@ -93,6 +170,103 @@ export function closeModal(modalOrId) {
     }
   }, MODAL_EXIT_MS);
   modalCloseTimers.set(modal, timer);
+
+  if (openModalOrder.length === 0 && lastFocusedBeforeModal) {
+    const restoreTarget = lastFocusedBeforeModal;
+    lastFocusedBeforeModal = null;
+    if (restoreTarget.isConnected && typeof restoreTarget.focus === 'function') {
+      queueMicrotask(() => {
+        if (openModalOrder.length === 0) {
+          restoreTarget.focus();
+        }
+      });
+    }
+  }
+}
+
+// 統一非同步確認對話框（全面取代原生 window.confirm，適配 4 主題與嚴格 CSP）
+let activeConfirmResolver = null;
+let confirmListenersBound = false;
+
+function settleConfirmDialog(accepted) {
+  const resolver = activeConfirmResolver;
+  activeConfirmResolver = null;
+  closeModal('modal-confirm');
+  if (typeof resolver === 'function') {
+    resolver(Boolean(accepted));
+  }
+}
+
+function bindConfirmDialogEvents() {
+  if (confirmListenersBound || typeof document === 'undefined') return;
+  const modal = document.getElementById('modal-confirm');
+  const cancelBtn = document.getElementById('btn-confirm-cancel');
+  const okBtn = document.getElementById('btn-confirm-ok');
+  if (!modal || !cancelBtn || !okBtn) return;
+
+  confirmListenersBound = true;
+  cancelBtn.onclick = () => settleConfirmDialog(false);
+  okBtn.onclick = () => settleConfirmDialog(true);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) {
+      settleConfirmDialog(false);
+    }
+  });
+}
+
+export function isConfirmDialogOpen() {
+  return Boolean(activeConfirmResolver) || isModalOpen('modal-confirm');
+}
+
+export function closeActiveConfirmDialog() {
+  if (!isConfirmDialogOpen()) return false;
+  settleConfirmDialog(false);
+  return true;
+}
+
+export function showConfirmDialog({
+  title = '',
+  message = '',
+  confirmLabel = '',
+  cancelLabel = '',
+  danger = false
+} = {}) {
+  const modal = typeof document !== 'undefined' ? document.getElementById('modal-confirm') : null;
+  const titleEl = typeof document !== 'undefined' ? document.getElementById('confirm-modal-title') : null;
+  const msgEl = typeof document !== 'undefined' ? document.getElementById('confirm-modal-message') : null;
+  const cancelBtn = typeof document !== 'undefined' ? document.getElementById('btn-confirm-cancel') : null;
+  const okBtn = typeof document !== 'undefined' ? document.getElementById('btn-confirm-ok') : null;
+
+  if (!modal || !titleEl || !msgEl || !cancelBtn || !okBtn) {
+    return Promise.resolve(false);
+  }
+
+  bindConfirmDialogEvents();
+
+  // 若前一個確認框尚未結算，先安全取消避免 Promise 懸掛
+  if (activeConfirmResolver) {
+    const prev = activeConfirmResolver;
+    activeConfirmResolver = null;
+    prev(false);
+  }
+
+  titleEl.textContent = title || t(danger ? 'confirm.deleteTitle' : 'confirm.defaultTitle');
+  msgEl.textContent = String(message ?? '');
+  cancelBtn.textContent = cancelLabel || t('common.cancel');
+  okBtn.textContent = confirmLabel || t(danger ? 'confirm.deleteBtn' : 'confirm.continueBtn');
+  okBtn.className = danger
+    ? 'flex-1 py-2.5 bg-rosewood-600 text-linen rounded-xl text-sm font-medium'
+    : 'flex-1 py-2.5 bg-sage-600 text-linen rounded-xl text-sm font-medium';
+
+  openModal(modal);
+  queueMicrotask(() => {
+    // 危險操作預設將焦點放在「取消」鍵防誤觸 Enter，一般確認則聚焦確認鍵
+    (danger ? cancelBtn : okBtn).focus();
+  });
+
+  return new Promise((resolve) => {
+    activeConfirmResolver = resolve;
+  });
 }
 
 // 內容區塊柔和浮現（供分頁翻頁、表單模式切換使用）

@@ -1,4 +1,4 @@
-import { state } from './js/state.js';
+import { state, rebuildAppDataIndexes } from './js/state.js';
 import { DataService } from './js/services/dataService.js';
 import { getAppEdition, isCloudSyncActive, isStoreEdition, subscribeEntitlementChange } from './js/services/entitlement.js';
 import { initSyncQueue, flushQueue, getPendingCount, optimisticReorderMembers } from './js/services/syncQueue.js';
@@ -29,7 +29,7 @@ import { initSwipeBackGesture } from './js/utils/swipeBack.js';
 import { initOverviewPullToRefresh } from './js/utils/pullToRefresh.js';
 import { applyMemberOrder } from './js/utils/memberOrder.js';
 import { createSplashController } from './js/utils/splash.js';
-import { applyI18nToDOM, t } from './js/utils/i18n.js';
+import { applyI18nToDOM, ensureLocaleLoaded, t } from './js/utils/i18n.js';
 import { initTheme } from './js/utils/theme.js';
 import { getLocalTodayDate } from './js/utils/metrics.js';
 import { checkInAppInactiveReminder, syncNativeDailySchedule } from './js/services/notifications.js';
@@ -46,6 +46,7 @@ let isFetching = false;
 let syncRequestSeq = 0;
 let currentTab = 'overview';
 let tabTransitionSeq = 0;
+const dirtyTabs = new Set(TAB_ORDER);
 const tabHistory = ['overview'];
 let lastRootBackPromptAt = 0;
 let historyTrapDepth = 0;
@@ -108,9 +109,13 @@ function switchTab(tabName, { pushHistory = true } = {}) {
     if (tabHistory.length > 20) tabHistory.shift();
   }
 
-  // 先更新底部導覽列與總覽懸浮記錄按鈕狀態，給予即時視覺回饋
-  document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('tab-active'));
-  document.querySelector(`.nav-btn[data-tab="${tabName}"]`)?.classList.add('tab-active');
+  // 先更新底部導覽列（含 aria-current="page" 無障礙語意）與總覽懸浮記錄按鈕狀態
+  document.querySelectorAll('.nav-btn').forEach((b) => {
+    const isActive = b.dataset.tab === tabName;
+    b.classList.toggle('tab-active', isActive);
+    if (isActive) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   const recordDock = document.getElementById('overview-record-dock');
   if (recordDock) {
     const showDock = tabName === 'overview';
@@ -146,6 +151,11 @@ function switchTab(tabName, { pushHistory = true } = {}) {
   nextSection.classList.remove('hidden');
   void nextSection.offsetWidth;
   nextSection.classList.add(goingForward ? 'page-enter-from-right' : 'page-enter-from-left');
+
+  // 延遲局部補繪：僅在切入標記為 dirty 的分頁時才執行該頁渲染，避免背景無效重算
+  if (dirtyTabs.has(tabName)) {
+    renderTab(tabName);
+  }
 
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function' && window.scrollY > 12) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -212,42 +222,69 @@ function syncHeaderModeUI() {
   }
 }
 
-function renderAll() {
-  syncHeaderModeUI();
-  const familyInput = document.getElementById('input-family-code');
-  if (familyInput && isCloudSyncActive()) {
-    familyInput.value = state.familyCode;
+function renderTab(tabName) {
+  dirtyTabs.delete(tabName);
+
+  if (tabName === 'overview') {
+    renderOverview({
+      onSelectMember: (memberId) =>
+        openProfileModal(memberId, {
+          onNavigateToChart: () => {
+            dirtyTabs.add('charts');
+            switchTab('charts');
+          }
+        }),
+      onReorderMembers: (orderedIds) => {
+        optimisticReorderMembers(orderedIds);
+        showToast(t('overview.reorderSaved'));
+      },
+      onTogglePrivacy: (member) => {
+        if (isMemberWeightHidden(member)) {
+          requestMemberUnlock(member);
+        } else {
+          lockMember(member.id);
+          showToast(t('privacy.relockedToast'));
+        }
+      }
+    });
+    return;
   }
 
-  renderOverview({
-    onSelectMember: (memberId) =>
-      openProfileModal(memberId, {
-        onNavigateToChart: () => {
-          switchTab('charts');
-          renderCharts();
-        }
-      }),
-    onReorderMembers: (orderedIds) => {
-      optimisticReorderMembers(orderedIds);
-      showToast(t('overview.reorderSaved'));
-    },
-    onTogglePrivacy: (member) => {
-      if (isMemberWeightHidden(member)) {
-        requestMemberUnlock(member);
-      } else {
-        lockMember(member.id);
-        showToast(t('privacy.relockedToast'));
-      }
+  if (tabName === 'charts') {
+    renderCharts();
+    return;
+  }
+
+  if (tabName === 'family') {
+    const familyInput = document.getElementById('input-family-code');
+    if (familyInput && isCloudSyncActive()) {
+      familyInput.value = state.familyCode;
     }
-  });
-  renderCharts();
-  renderThemeSettings();
-  renderNotificationSettings();
-  renderRegionSettings();
-  renderEditionSettings();
-  renderSettingsMembers({
-    onEditMember: (member) => openMemberModal(member)
-  });
+    renderEditionSettings();
+    renderSettingsMembers({
+      onEditMember: (member) => openMemberModal(member)
+    });
+    return;
+  }
+
+  if (tabName === 'settings') {
+    renderThemeSettings();
+    renderNotificationSettings();
+    renderRegionSettings();
+    renderEditionSettings();
+  }
+}
+
+function markTabsDirty(tabs = TAB_ORDER) {
+  tabs.forEach((tab) => dirtyTabs.add(tab));
+  if (dirtyTabs.has(currentTab)) {
+    renderTab(currentTab);
+  }
+}
+
+function renderAll() {
+  syncHeaderModeUI();
+  markTabsDirty(TAB_ORDER);
   refreshOpenProfileModalIfAny();
 }
 
@@ -258,6 +295,7 @@ function applyLoadedDataset(data, orderScopeKey) {
     heightRecords: data.heightRecords || [],
     targetHistory: data.targetHistory || []
   };
+  rebuildAppDataIndexes();
 
   if (!state.selectedMemberId && state.appData.members.length > 0) {
     state.selectedMemberId = state.appData.members[0].id;
@@ -394,15 +432,12 @@ if (!isStoreEdition()) {
   document.getElementById('settings-pro-cloud-card')?.remove();
 }
 
-// 啟動時立即套用主題風格、多語系 DOM 與動態單位標籤（避免首屏閃爍）
+// 啟動時立即套用主題風格與事件監聽；多語系字典載入後於 bootstrap() 執行首次 DOM 翻譯與渲染
 initTheme({
   onChange: () => {
-    renderThemeSettings();
-    renderCharts();
+    markTabsDirty(['settings', 'charts']);
   }
 });
-applyI18nToDOM();
-syncModalDynamicLabels();
 
 // 初始化隱私自動上鎖生命週期（逾時 5 分鐘或切換畫面時自動重新遮蔽體重）
 initPrivacyLifecycle({ onLockChange: renderAll });
@@ -464,7 +499,7 @@ initSettings({
     renderAll();
   },
   onThemeChange: () => {
-    renderCharts();
+    markTabsDirty(['charts']);
   },
   onPreferencesChange: () => {
     applyI18nToDOM();
@@ -496,27 +531,36 @@ function maybeShowInactiveReminderToast() {
 
 const splash = createSplashController();
 
-if (!isCloudSyncActive()) {
-  // 純單機離線版：直接從本機 IndexedDB 秒速載入，不發起任何網路同步請求
-  syncHeaderModeUI();
-  syncData().finally(() => {
-    splash.markReady({ hasCache: true });
-    maybeShowInactiveReminderToast();
-  });
-} else {
-  // 雲端同步版（Stale-While-Revalidate）：先載入本機快取秒開畫面，同時背景向雲端拉取最新資料
-  const hasCache = hydrateFromCache();
-  refreshSyncIndicator();
-  renderAll();
+async function bootstrap() {
+  // 先載入目前使用語系（zh-TW 為靜態內建零延遲；en / ja 動態按需載入，完成後再翻譯與渲染）
+  await ensureLocaleLoaded();
+  applyI18nToDOM();
+  syncModalDynamicLabels();
 
-  if (hasCache) {
-    splash.markReady({ hasCache: true });
-    syncData().finally(() => maybeShowInactiveReminderToast());
-  } else {
-    // 首次無快取時，等待首波雲端同步完成（最長 1.2 秒保底自動退場）再淡出扉頁
+  if (!isCloudSyncActive()) {
+    // 純單機離線版：直接從本機 IndexedDB 秒速載入，不發起任何網路同步請求
+    syncHeaderModeUI();
     syncData().finally(() => {
-      splash.markReady({ hasCache: false });
+      splash.markReady({ hasCache: true });
       maybeShowInactiveReminderToast();
     });
+  } else {
+    // 雲端同步版（Stale-While-Revalidate）：先載入本機快取秒開畫面，同時背景向雲端拉取最新資料
+    const hasCache = hydrateFromCache();
+    refreshSyncIndicator();
+    renderAll();
+
+    if (hasCache) {
+      splash.markReady({ hasCache: true });
+      syncData().finally(() => maybeShowInactiveReminderToast());
+    } else {
+      // 首次無快取時，等待首波雲端同步完成（最長 1.2 秒保底自動退場）再淡出扉頁
+      syncData().finally(() => {
+        splash.markReady({ hasCache: false });
+        maybeShowInactiveReminderToast();
+      });
+    }
   }
 }
+
+bootstrap();

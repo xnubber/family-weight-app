@@ -1,4 +1,4 @@
-import { state } from '../state.js';
+import { state, rebuildAppDataIndexes } from '../state.js';
 import { DataService } from './dataService.js';
 import { showToast } from '../utils/dom.js';
 import { getLocalTodayDate } from '../utils/metrics.js';
@@ -78,8 +78,18 @@ function normalizeTargetWeight(val) {
   return Number.isFinite(num) ? num : null;
 }
 
+const RETRY_DELAYS_MS = [800, 2000];
+
+function waitMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export function initSyncQueue({ onRender, onPendingChange }) {
-  onRenderCallback = onRender || (() => {});
+  const rawRender = onRender || (() => {});
+  onRenderCallback = () => {
+    rebuildAppDataIndexes();
+    rawRender();
+  };
   onPendingChangeCallback = onPendingChange || (() => {});
 }
 
@@ -106,6 +116,21 @@ function enqueue(task) {
   }
 }
 
+async function runWithTransientRetry(fn) {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!err?.isRetryable || attempt >= RETRY_DELAYS_MS.length) {
+        throw err;
+      }
+      await waitMs(RETRY_DELAYS_MS[attempt]);
+      attempt += 1;
+    }
+  }
+}
+
 async function processQueue() {
   if (isProcessing) return;
   isProcessing = true;
@@ -115,9 +140,10 @@ async function processQueue() {
     const task = queue.shift();
     notifyPendingChange();
     try {
-      await task.run();
+      await runWithTransientRetry(() => task.run());
     } catch (err) {
       task.rollback();
+      rebuildAppDataIndexes();
       if (state.familyCode === task.familyCode) {
         onRenderCallback();
       }
