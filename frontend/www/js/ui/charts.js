@@ -3,7 +3,8 @@ import { optimisticDeleteRecord, optimisticDeleteHeightRecord } from '../service
 import { createEl, playSoftFade, showToast } from '../utils/dom.js';
 import { createIcon } from '../utils/icons.js';
 import { createAvatarNode, resolveMemberAvatar } from '../utils/avatars.js';
-import { requestMemberUnlock, openRecordModal } from './modals.js';
+import { requestMemberUnlock, openRecordModal, openProfileModal } from './modals.js';
+import { buildChildGrowthCard } from './growthCard.js';
 import {
   MASKED_WEIGHT,
   isMemberPrivacyEnabled,
@@ -26,6 +27,12 @@ import {
   getPresetHistoryRange,
   filterRecordsByDateRange
 } from '../utils/metrics.js';
+import {
+  buildWhoReferenceSeriesForDates,
+  evaluateChildHeightGrowth,
+  formatPercentileLabel,
+  formatZScore
+} from '../utils/growthCurve.js';
 import { addCalendarYears, validateHistoryDateRange } from '../utils/validation.js';
 import { formatLocalizedHistoryDate, t } from '../utils/i18n.js';
 import { getCurrentYearInTimeZone, getWeekdayFromYmd } from '../utils/timezone.js';
@@ -236,6 +243,16 @@ function renderInspectBar() {
   const rightWrap = createEl('div', 'flex items-center gap-2 shrink-0 tabular-nums whitespace-nowrap');
 
   if (isHeightMetric) {
+    const pointEval = ctxData.whoPointEvals?.[idx];
+    if (pointEval?.status === 'ok') {
+      rightWrap.appendChild(
+        createEl(
+          'span',
+          `text-[11px] font-semibold px-1.5 py-0.5 rounded-full border ${pointEval.band.badgeClass}`,
+          formatPercentileLabel(pointEval.percentile)
+        )
+      );
+    }
     if (idx > 0 && Number.isFinite(val) && Number.isFinite(Number(values[idx - 1]))) {
       const stepDeltaCm = Number((val - Number(values[idx - 1])).toFixed(1));
       const deltaClass = stepDeltaCm > 0 ? 'text-sage-700' : 'text-ink-500';
@@ -491,6 +508,22 @@ function renderHeightStatsSummary(member, allHeightRecs, filteredRecords) {
 
   statsCard.append(grid, addHeightBtn);
   blocks.push(statsCard);
+
+  const growthCardEl = buildChildGrowthCard({
+    member,
+    heightRecords: allHeightRecs,
+    onCompleteProfile: (fieldKey) => {
+      openProfileModal(member.id, {
+        onNavigateToChart: () => renderCharts(),
+        initialInlineField: fieldKey
+      });
+    },
+    variant: 'card'
+  });
+  if (growthCardEl) {
+    blocks.push(growthCardEl);
+  }
+
   container.replaceChildren(...blocks);
 }
 
@@ -1130,9 +1163,25 @@ function renderHistoryList(member, memberHistory, filteredRecords, allMemberRecs
     dateCell.setAttribute('title', String(r.recorded_at ?? ''));
     leftCol.append(primaryEl, dateCell);
 
-    // 中欄：目標差距膠囊與備註（僅在實際存在時渲染，無備註時不留空白並自然上下置中）
+    // 中欄：目標差距膠囊／WHO 成長百分位膠囊與備註（僅在實際存在時渲染，無備註時不留空白並自然上下置中）
     const midCol = createEl('div', 'min-w-0 flex-1 self-stretch flex flex-col justify-center items-start gap-1');
-    if (!isHeightMetric) {
+    if (isHeightMetric) {
+      const hEval = evaluateChildHeightGrowth({
+        heightCm: r.height_cm,
+        birthDate: member?.birth_date,
+        gender: member?.gender,
+        recordedAt: r.recorded_at
+      });
+      if (hEval.status === 'ok') {
+        midCol.appendChild(
+          createEl(
+            'span',
+            `inline-block max-w-full truncate rounded-full px-1.5 py-0.5 text-[11px] leading-4 font-medium tabular-nums whitespace-nowrap border ${hEval.band.badgeClass}`,
+            `${formatPercentileLabel(hEval.percentile)} · Z ${formatZScore(hEval.zScore)}`
+          )
+        );
+      }
+    } else {
       const activeTarget = recordTargetSeries.values[idx];
       const targetGap = calculateTargetGap(r.weight_kg, activeTarget);
       if (targetGap) {
@@ -1448,6 +1497,24 @@ export function renderCharts() {
   const targetSeries = useHeight
     ? { values: [], hasAnyTarget: false, pointRadii: [] }
     : resolveTargetWeightSeries(pointDates, memberHistory, member);
+  const whoSeries = useHeight && member?.birth_date && (member.gender === 'male' || member.gender === 'female')
+    ? buildWhoReferenceSeriesForDates({
+        birthDate: member.birth_date,
+        gender: member.gender,
+        dates: pointDates
+      })
+    : { p3: [], p15: [], p50: [], p85: [], p97: [], hasAnyValidPoint: false };
+  const whoPointEvals = useHeight && whoSeries.hasAnyValidPoint
+    ? pointDates.map((d, idx) =>
+        evaluateChildHeightGrowth({
+          heightCm: values[idx],
+          birthDate: member.birth_date,
+          gender: member.gender,
+          recordedAt: d
+        })
+      )
+    : [];
+
   inspectState.context = {
     metric: useHeight ? 'height' : 'weight',
     labels,
@@ -1457,6 +1524,7 @@ export function renderCharts() {
     values,
     pointDates,
     targetValues: targetSeries.values,
+    whoPointEvals,
     isHidden,
     theme,
     range: state.selectedRange,
@@ -1512,11 +1580,43 @@ export function renderCharts() {
     pointBackgroundColor: chartPalette.pointBg,
     pointBorderColor: theme.lineColor,
     pointBorderWidth: 1.8,
-    fill: true,
-    tension: 0.3
+    fill: !useHeight || !whoSeries.hasAnyValidPoint,
+    tension: 0.3,
+    order: 1
   }];
 
-  if (!useHeight && targetSeries.hasAnyTarget && labels.length > 0) {
+  if (useHeight && whoSeries.hasAnyValidPoint && labels.length > 0) {
+    const outerColor = chartPalette.isDark ? 'rgba(224, 184, 118, 0.56)' : 'rgba(184, 141, 78, 0.58)';
+    const midColor = chartPalette.isDark ? 'rgba(158, 168, 160, 0.38)' : 'rgba(114, 112, 104, 0.36)';
+    const medianColor = chartPalette.isDark ? 'rgba(158, 205, 176, 0.78)' : 'rgba(88, 120, 100, 0.72)';
+
+    const whoLines = [
+      { key: 'p97', label: 'WHO P97', data: whoSeries.p97, color: outerColor, dash: [3, 4], width: 1.15, hideLegend: false },
+      { key: 'p85', label: 'WHO P85', data: whoSeries.p85, color: midColor, dash: [4, 4], width: 1.0, hideLegend: true },
+      { key: 'p50', label: 'WHO P50', data: whoSeries.p50, color: medianColor, dash: [6, 4], width: 1.5, hideLegend: false },
+      { key: 'p15', label: 'WHO P15', data: whoSeries.p15, color: midColor, dash: [4, 4], width: 1.0, hideLegend: true },
+      { key: 'p3', label: 'WHO P3', data: whoSeries.p3, color: outerColor, dash: [3, 4], width: 1.15, hideLegend: false }
+    ];
+
+    whoLines.forEach((line) => {
+      datasets.push({
+        label: line.label,
+        data: line.data,
+        borderColor: line.color,
+        backgroundColor: line.color,
+        borderWidth: line.width,
+        borderDash: line.dash,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        fill: false,
+        tension: 0.25,
+        spanGaps: true,
+        order: 2,
+        whoKey: line.key,
+        hideInLegend: line.hideLegend
+      });
+    });
+  } else if (!useHeight && targetSeries.hasAnyTarget && labels.length > 0) {
     const targetLabel = isHidden
       ? t('charts.legendTargetHidden')
       : member?.target_weight
@@ -1558,13 +1658,24 @@ export function renderCharts() {
             color: chartPalette.legendColor,
             boxWidth: 10,
             boxHeight: 10,
-            padding: 12,
+            padding: 10,
             usePointStyle: true,
-            font: { size: 12 }
+            font: { size: 11.5 },
+            filter: (legendItem, data) => {
+              const ds = data?.datasets?.[legendItem.datasetIndex];
+              return !ds?.hideInLegend;
+            }
           }
         },
         tooltip: {
-          filter: () => !inspectState.isInspecting,
+          filter: (tooltipItem) => {
+            if (inspectState.isInspecting) return false;
+            if (useHeight && whoSeries.hasAnyValidPoint) {
+              const ds = tooltipItem?.dataset;
+              return tooltipItem.datasetIndex === 0 || ds?.whoKey === 'p50';
+            }
+            return true;
+          },
           backgroundColor: chartPalette.tooltipBg,
           titleColor: chartPalette.tooltipTitle,
           bodyColor: chartPalette.tooltipBody,
@@ -1581,7 +1692,23 @@ export function renderCharts() {
             },
             label: (ctxItem) => {
               if (useHeight) {
-                return t('charts.tooltipHeight', { value: formatHeightCm(ctxItem.parsed.y) });
+                const idx = ctxItem.dataIndex;
+                const evalAtIdx = whoPointEvals[idx];
+                if (ctxItem.datasetIndex === 0) {
+                  const baseLabel = t('charts.tooltipHeight', { value: formatHeightCm(ctxItem.parsed.y) });
+                  if (evalAtIdx?.status === 'ok') {
+                    return `${baseLabel} (${formatPercentileLabel(evalAtIdx.percentile)} · Z ${formatZScore(evalAtIdx.zScore)})`;
+                  }
+                  return baseLabel;
+                }
+                if (ctxItem.dataset?.whoKey === 'p50' && evalAtIdx?.status === 'ok') {
+                  return t('charts.tooltipWhoRef', {
+                    p50: evalAtIdx.ref.p50,
+                    p3: evalAtIdx.ref.p3,
+                    p97: evalAtIdx.ref.p97
+                  });
+                }
+                return `${ctxItem.dataset.label}: ${formatHeightCm(ctxItem.parsed.y)}`;
               }
               if (!isHidden) {
                 const valStr = `${ctxItem.parsed.y} ${unitLabel}`;

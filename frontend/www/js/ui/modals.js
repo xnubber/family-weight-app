@@ -65,6 +65,7 @@ import {
   getWeightInputBounds,
   getWeightUnitLabel
 } from '../utils/units.js';
+import { buildChildGrowthCard } from './growthCard.js';
 
 const CAT_FACTOR_DEFS = [
   { value: '1.2', key: 'petFactor.cat12' },
@@ -82,6 +83,7 @@ const DOG_FACTOR_DEFS = [
 ];
 
 const VALID_MEMBER_TYPES = new Set(['human', 'cat', 'dog']);
+const VALID_GENDERS = new Set(['male', 'female']);
 
 const BCS_OPTION_KEYS = [
   { value: '', key: 'bcsOpt.none' },
@@ -100,6 +102,60 @@ function getBcsOptions() {
   return BCS_OPTION_KEYS.map((item) => ({ value: item.value, label: t(item.key) }));
 }
 
+function getGenderOptions() {
+  return [
+    { value: '', label: t('common.unset') },
+    { value: 'male', label: t('gender.male') },
+    { value: 'female', label: t('gender.female') }
+  ];
+}
+
+function getGenderLabel(gender) {
+  if (gender === 'male') return t('gender.male');
+  if (gender === 'female') return t('gender.female');
+  return t('common.unset');
+}
+
+function parseOptionalGenderInput(rawValue) {
+  const trimmed = String(rawValue ?? '').trim();
+  if (trimmed === '') return { value: null };
+  if (!VALID_GENDERS.has(trimmed)) {
+    return { error: t('val.genderInvalid') };
+  }
+  return { value: trimmed };
+}
+
+function parseOptionalParentHeightInput(rawValue, label) {
+  return parseHeightValue(rawValue, {
+    required: false,
+    min: 100,
+    max: 250,
+    label
+  });
+}
+
+function formatParentHeightsDisplay(member) {
+  const f = member?.father_height_cm !== null && member?.father_height_cm !== undefined && Number.isFinite(Number(member.father_height_cm))
+    ? Number(Number(member.father_height_cm).toFixed(1))
+    : null;
+  const m = member?.mother_height_cm !== null && member?.mother_height_cm !== undefined && Number.isFinite(Number(member.mother_height_cm))
+    ? Number(Number(member.mother_height_cm).toFixed(1))
+    : null;
+  if (f === null && m === null) return t('common.unset');
+  if (f !== null && m !== null) {
+    return t('profile.parentHeightsBoth', { father: f, mother: m });
+  }
+  if (f !== null) return t('profile.parentHeightsFatherOnly', { father: f });
+  return t('profile.parentHeightsMotherOnly', { mother: m });
+}
+
+function syncParentHeightsVisibility(prefix) {
+  const trackEl = document.getElementById(`${prefix}-track-height`);
+  const wrapEl = document.getElementById(`${prefix}-parent-heights-wrap`);
+  if (!wrapEl) return;
+  wrapEl.classList.toggle('hidden', !Boolean(trackEl?.checked));
+}
+
 let recordModalMode = 'batch'; // 'batch' | 'single'
 let singleWeightRevealed = false;
 let singlePetCalcExpanded = false;
@@ -107,7 +163,7 @@ let hasProfileHealthCard = false;
 let memberAvatarManuallyPicked = false;
 let activePinRequest = null; // { member, onUnlocked }
 let activeProfileContext = null; // { memberId, onNavigateToChart }
-let activeProfileInlineField = null; // 'name' | 'breed' | 'birth_date' | 'height_cm' | 'bcs_score' | 'target_weight' | null
+let activeProfileInlineField = null; // 'name' | 'breed' | 'birth_date' | 'gender' | 'height_cm' | 'parent_heights' | 'bcs_score' | 'target_weight' | null
 let isInlineAvatarDrawerOpen = false;
 
 function getMemberTypeLabel(type) {
@@ -860,6 +916,22 @@ export function syncModalDynamicLabels() {
     );
     sel.value = prevVal;
   });
+
+  const genderOpts = getGenderOptions();
+  ['mem-gender', 'prof-gender'].forEach((id) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const prevVal = sel.value;
+    sel.replaceChildren(
+      ...genderOpts.map((item) => {
+        const opt = document.createElement('option');
+        opt.value = item.value;
+        opt.textContent = item.label;
+        return opt;
+      })
+    );
+    sel.value = prevVal;
+  });
 }
 
 // 開啟新增體重彈窗（預設批量模式；從個人資訊面板點入則預設單筆模式並預選該成員）
@@ -1032,7 +1104,7 @@ function syncPrivacyFormUI(prefix, member) {
   syncPrivacyPinConfirmState(prefix);
 }
 
-// 開啟新增／編輯成員彈窗（傳入 member 物件則進入編輯模式，支援修改名稱、頭像、品種、生日、BCS、隱私設定、身高與目標體重）
+// 開啟新增／編輯成員彈窗（傳入 member 物件則進入編輯模式，支援修改名稱、頭像、品種、生日、性別、BCS、隱私設定、身高、父母身高與目標體重）
 export function openMemberModal(member = null) {
   syncModalDynamicLabels();
   const form = document.getElementById('form-member');
@@ -1043,9 +1115,12 @@ export function openMemberModal(member = null) {
   const typeSelect = document.getElementById('mem-type');
   const breedWrap = document.getElementById('mem-breed-wrap');
   const breedInput = document.getElementById('mem-breed');
+  const genderSelect = document.getElementById('mem-gender');
   const heightWrap = document.getElementById('mem-height-wrap');
   const heightInput = document.getElementById('mem-height');
   const trackHeightCheckbox = document.getElementById('mem-track-height');
+  const fatherHeightInput = document.getElementById('mem-father-height');
+  const motherHeightInput = document.getElementById('mem-mother-height');
   const bcsWrap = document.getElementById('mem-bcs-wrap');
   const bcsSelect = document.getElementById('mem-bcs');
   const targetInput = document.getElementById('mem-target');
@@ -1071,8 +1146,22 @@ export function openMemberModal(member = null) {
     breedInput.value = isPet ? (member.breed || '') : '';
     setBirthDateGroupValue('mem', member.birth_date);
     heightWrap.classList.toggle('hidden', isPet);
+    if (genderSelect) genderSelect.value = !isPet && VALID_GENDERS.has(member.gender) ? member.gender : '';
     heightInput.value = isPet ? '' : (member.height_cm ?? '');
     if (trackHeightCheckbox) trackHeightCheckbox.checked = !isPet && Boolean(member.track_height);
+    if (fatherHeightInput) {
+      fatherHeightInput.value = !isPet && member.father_height_cm !== null && member.father_height_cm !== undefined
+        ? String(member.father_height_cm)
+        : '';
+      setWeightInputErrorState(fatherHeightInput, false);
+    }
+    if (motherHeightInput) {
+      motherHeightInput.value = !isPet && member.mother_height_cm !== null && member.mother_height_cm !== undefined
+        ? String(member.mother_height_cm)
+        : '';
+      setWeightInputErrorState(motherHeightInput, false);
+    }
+    syncParentHeightsVisibility('mem');
     bcsWrap.classList.toggle('hidden', !isPet);
     bcsSelect.value = isPet && member.bcs_score ? String(member.bcs_score) : '';
     targetInput.value = isLockedWithPin ? '' : targetDisplay;
@@ -1106,7 +1195,17 @@ export function openMemberModal(member = null) {
     breedInput.value = '';
     setBirthDateGroupValue('mem', null);
     heightWrap.classList.remove('hidden');
+    if (genderSelect) genderSelect.value = '';
     if (trackHeightCheckbox) trackHeightCheckbox.checked = false;
+    if (fatherHeightInput) {
+      fatherHeightInput.value = '';
+      setWeightInputErrorState(fatherHeightInput, false);
+    }
+    if (motherHeightInput) {
+      motherHeightInput.value = '';
+      setWeightInputErrorState(motherHeightInput, false);
+    }
+    syncParentHeightsVisibility('mem');
     bcsWrap.classList.add('hidden');
     bcsSelect.value = '';
     setMemberModalAvatar(getDefaultAvatarForType('human'));
@@ -1130,17 +1229,29 @@ export function openMemberModal(member = null) {
   openModal('modal-member');
 }
 
-// 繪製個人資訊面板中的「自動健康指標卡」（家人 BMI / 區間、貓咪與狗狗 RER / DER 與 BCS 指南，隱私模式防反推）
-function renderProfileHealthCard(member, latest) {
+// 繪製個人資訊面板中的「自動健康指標卡」（家人 BMI / 區間與小孩 WHO 成長曲線、貓咪與狗狗 RER / DER 與 BCS 指南，隱私模式防反推）
+function renderProfileHealthCard(member, latest, { onCompleteProfile = null } = {}) {
   const card = document.getElementById('prof-health-card');
   const isHuman = member.type === 'human';
   const isHidden = isMemberWeightHidden(member);
 
   if (isHuman) {
+    const heightRecs = member.track_height
+      ? (state.appData.heightRecords || []).filter((r) => r.member_id === member.id)
+      : [];
+    const growthCardEl = member.track_height
+      ? buildChildGrowthCard({
+          member,
+          heightRecords: heightRecs,
+          onCompleteProfile,
+          variant: 'embedded'
+        })
+      : null;
+
     const bmiRes = latest && member.height_cm ? calculateBmi(latest.weight_kg, member.height_cm) : null;
     const range = member.height_cm ? calculateHealthyWeightRange(member.height_cm) : null;
 
-    if (!bmiRes && !range) {
+    if (!growthCardEl && !bmiRes && !range) {
       hasProfileHealthCard = false;
       card.classList.add('hidden');
       card.replaceChildren();
@@ -1148,40 +1259,52 @@ function renderProfileHealthCard(member, latest) {
     }
 
     hasProfileHealthCard = true;
-    card.className = 'rounded-2xl p-3.5 text-sm space-y-2 border bg-sage-50/75 border-sage-200';
+    card.className = 'rounded-2xl p-3.5 text-sm space-y-2.5 border bg-sage-50/75 border-sage-200';
 
-    const header = createEl('div', 'flex flex-wrap justify-between items-center gap-1.5');
-    const titleWrap = createEl('span', 'font-medium text-sage-700 text-xs inline-flex items-center gap-1.5');
-    titleWrap.append(
-      createIcon('leaf', 'w-3.5 h-3.5 shrink-0'),
-      createEl('span', '', t('health.humanTitle'))
-    );
-    header.appendChild(titleWrap);
-
-    if (bmiRes) {
-      const badgeClass = bmiRes.statusKey === 'normal'
-        ? 'bg-sage-100 text-sage-700 border border-sage-200'
-        : bmiRes.statusKey === 'under'
-          ? 'bg-oat-100 text-ink-700 border border-oat-200'
-          : 'bg-ochre-100 text-ochre-700 border border-ochre-200';
-      const badgeText = isHidden
-        ? bmiRes.status
-        : `BMI ${bmiRes.bmi.toFixed(1)} · ${bmiRes.status}`;
-      header.appendChild(
-        createEl('span', `text-xs font-medium px-2 py-0.5 rounded-full tabular-nums whitespace-nowrap ${badgeClass}`, badgeText)
-      );
+    const children = [];
+    if (growthCardEl) {
+      children.push(growthCardEl);
     }
 
-    const children = [header];
-    if (range) {
-      const minDisp = formatWeightNumber(range.minKg, { decimals: 1, trimTrailingZeros: true });
-      const maxDisp = formatWeight(range.maxKg, { decimals: 1, trimTrailingZeros: true });
-      const row = createEl('div', 'flex flex-wrap justify-between items-baseline gap-x-2 gap-y-0.5 text-xs text-ink-500');
-      row.append(
-        createEl('span', '', 'BMI 18.5–24.0'),
-        createEl('strong', 'text-ink font-semibold tabular-nums whitespace-nowrap', `${minDisp}–${maxDisp}`)
+    if (bmiRes || range) {
+      const bmiSection = createEl(
+        'div',
+        growthCardEl ? 'pt-2.5 border-t border-sage-200/80 space-y-2' : 'space-y-2'
       );
-      children.push(row);
+      const header = createEl('div', 'flex flex-wrap justify-between items-center gap-1.5');
+      const titleWrap = createEl('span', 'font-medium text-sage-700 text-xs inline-flex items-center gap-1.5');
+      titleWrap.append(
+        createIcon('leaf', 'w-3.5 h-3.5 shrink-0'),
+        createEl('span', '', t('health.humanTitle'))
+      );
+      header.appendChild(titleWrap);
+
+      if (bmiRes) {
+        const badgeClass = bmiRes.statusKey === 'normal'
+          ? 'bg-sage-100 text-sage-700 border border-sage-200'
+          : bmiRes.statusKey === 'under'
+            ? 'bg-oat-100 text-ink-700 border border-oat-200'
+            : 'bg-ochre-100 text-ochre-700 border border-ochre-200';
+        const badgeText = isHidden
+          ? bmiRes.status
+          : `BMI ${bmiRes.bmi.toFixed(1)} · ${bmiRes.status}`;
+        header.appendChild(
+          createEl('span', `text-xs font-medium px-2 py-0.5 rounded-full tabular-nums whitespace-nowrap ${badgeClass}`, badgeText)
+        );
+      }
+
+      bmiSection.appendChild(header);
+      if (range) {
+        const minDisp = formatWeightNumber(range.minKg, { decimals: 1, trimTrailingZeros: true });
+        const maxDisp = formatWeight(range.maxKg, { decimals: 1, trimTrailingZeros: true });
+        const row = createEl('div', 'flex flex-wrap justify-between items-baseline gap-x-2 gap-y-0.5 text-xs text-ink-500');
+        row.append(
+          createEl('span', '', 'BMI 18.5–24.0'),
+          createEl('strong', 'text-ink font-semibold tabular-nums whitespace-nowrap', `${minDisp}–${maxDisp}`)
+        );
+        bmiSection.appendChild(row);
+      }
+      children.push(bmiSection);
     }
 
     card.replaceChildren(...children);
@@ -1391,9 +1514,26 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
     document.getElementById('prof-name').value = m.name || '';
     document.getElementById('prof-breed').value = isPet ? (m.breed || '') : '';
     setBirthDateGroupValue('prof', m.birth_date);
+    const profGenderEl = document.getElementById('prof-gender');
+    if (profGenderEl) profGenderEl.value = !isPet && VALID_GENDERS.has(m.gender) ? m.gender : '';
     document.getElementById('prof-height').value = isPet ? '' : (m.height_cm ?? '');
     const profTrackHeightEl = document.getElementById('prof-track-height');
     if (profTrackHeightEl) profTrackHeightEl.checked = !isPet && Boolean(m.track_height);
+    const profFatherEl = document.getElementById('prof-father-height');
+    if (profFatherEl) {
+      profFatherEl.value = !isPet && m.father_height_cm !== null && m.father_height_cm !== undefined
+        ? String(m.father_height_cm)
+        : '';
+      setWeightInputErrorState(profFatherEl, false);
+    }
+    const profMotherEl = document.getElementById('prof-mother-height');
+    if (profMotherEl) {
+      profMotherEl.value = !isPet && m.mother_height_cm !== null && m.mother_height_cm !== undefined
+        ? String(m.mother_height_cm)
+        : '';
+      setWeightInputErrorState(profMotherEl, false);
+    }
+    syncParentHeightsVisibility('prof');
     document.getElementById('prof-bcs').value = isPet && m.bcs_score ? String(m.bcs_score) : '';
     const profTargetEl = document.getElementById('prof-target');
     profTargetEl.value = isLockedWithPin ? '' : targetDisplay;
@@ -1457,6 +1597,14 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
     if (!isPet) {
       fieldDefs.push(
         {
+          key: 'gender',
+          label: t('profile.fieldGender'),
+          value: getGenderLabel(m.gender),
+          isEmpty: !VALID_GENDERS.has(m.gender),
+          editable: true,
+          valueClass: 'font-medium text-right whitespace-nowrap'
+        },
+        {
           key: 'height_cm',
           label: t('profile.fieldHeight'),
           value: m.height_cm ? `${m.height_cm} cm` : t('common.unset'),
@@ -1473,6 +1621,19 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
           valueClass: `font-medium text-right whitespace-nowrap ${m.track_height ? 'text-sage-700' : ''}`.trim()
         }
       );
+      if (m.track_height) {
+        const hasParentHeights =
+          (m.father_height_cm !== null && m.father_height_cm !== undefined) ||
+          (m.mother_height_cm !== null && m.mother_height_cm !== undefined);
+        fieldDefs.push({
+          key: 'parent_heights',
+          label: t('profile.fieldParentHeights'),
+          value: formatParentHeightsDisplay(m),
+          isEmpty: !hasParentHeights,
+          editable: true,
+          valueClass: 'font-medium text-right tabular-nums whitespace-nowrap'
+        });
+      }
     }
 
     if (isPet) {
@@ -1574,6 +1735,14 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
         }
         payload = { birth_date: parsed.value };
         toastMsg = parsed.value ? t('profile.birthUpdated') : t('profile.birthCleared');
+      } else if (fieldKey === 'gender') {
+        const parsed = parseOptionalGenderInput(rawVal);
+        if (parsed.error) {
+          showToast(parsed.error, true);
+          return false;
+        }
+        payload = { gender: parsed.value };
+        toastMsg = parsed.value ? t('profile.genderUpdated') : t('profile.genderCleared');
       } else if (fieldKey === 'height_cm') {
         const parsed = parseStrictNumber(rawVal, {
           required: false,
@@ -1587,6 +1756,26 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
         }
         payload = { height_cm: parsed.value };
         toastMsg = t('profile.heightUpdated');
+      } else if (fieldKey === 'parent_heights') {
+        const fatherRaw = rawVal && typeof rawVal === 'object' ? rawVal.father : '';
+        const motherRaw = rawVal && typeof rawVal === 'object' ? rawVal.mother : '';
+        const fatherParsed = parseOptionalParentHeightInput(fatherRaw, t('memberModal.fatherHeight'));
+        if (fatherParsed.error) {
+          showToast(fatherParsed.error, true);
+          return false;
+        }
+        const motherParsed = parseOptionalParentHeightInput(motherRaw, t('memberModal.motherHeight'));
+        if (motherParsed.error) {
+          showToast(motherParsed.error, true);
+          return false;
+        }
+        payload = {
+          father_height_cm: fatherParsed.value,
+          mother_height_cm: motherParsed.value
+        };
+        toastMsg = fatherParsed.value !== null || motherParsed.value !== null
+          ? t('profile.parentHeightsUpdated')
+          : t('profile.parentHeightsCleared');
       } else if (fieldKey === 'bcs_score') {
         const parsed = parseOptionalBcsInput(rawVal);
         if (parsed.error) {
@@ -1632,6 +1821,7 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
 
         let controlEl;
         let birthDateInline = null;
+        let parentHeightsInline = null;
         if (field.key === 'birth_date') {
           birthDateInline = createBirthDateInlineControl(m.birth_date, {
             onEnter: () => commitInlineField('birth_date', birthDateInline.readParsed()),
@@ -1641,6 +1831,60 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
             }
           });
           controlEl = birthDateInline.el;
+        } else if (field.key === 'gender') {
+          controlEl = document.createElement('select');
+          controlEl.className = 'w-full border border-sage-500/50 rounded-xl px-2.5 py-2 text-sm bg-linen text-ink';
+          getGenderOptions().forEach((optCfg) => {
+            const opt = document.createElement('option');
+            opt.value = optCfg.value;
+            opt.textContent = optCfg.label;
+            controlEl.appendChild(opt);
+          });
+          controlEl.value = VALID_GENDERS.has(m.gender) ? m.gender : '';
+        } else if (field.key === 'parent_heights') {
+          const grid = createEl('div', 'grid grid-cols-2 gap-2');
+          const makeParentBox = (labelText, placeholderText, initialVal) => {
+            const box = createEl('div');
+            box.appendChild(createEl('label', 'block text-[11px] text-ink-500 mb-1', labelText));
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.inputMode = 'decimal';
+            input.autocomplete = 'off';
+            input.placeholder = placeholderText;
+            input.value = initialVal !== null && initialVal !== undefined ? String(initialVal) : '';
+            input.className = 'w-full border border-sage-500/50 rounded-xl px-2.5 py-2 text-sm bg-linen text-ink tabular-nums';
+            attachHeightInputGuard(input);
+            box.appendChild(input);
+            return { box, input };
+          };
+          const fBox = makeParentBox(
+            t('memberModal.fatherHeight'),
+            t('memberModal.fatherHeightPlaceholder'),
+            m.father_height_cm
+          );
+          const mBox = makeParentBox(
+            t('memberModal.motherHeight'),
+            t('memberModal.motherHeightPlaceholder'),
+            m.mother_height_cm
+          );
+          const readParents = () => ({ father: fBox.input.value, mother: mBox.input.value });
+          [fBox.input, mBox.input].forEach((inp) => {
+            inp.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                commitInlineField('parent_heights', readParents());
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                activeProfileInlineField = null;
+                renderProfileViewFields();
+              }
+            });
+          });
+          grid.append(fBox.box, mBox.box);
+          parentHeightsInline = { el: grid, fatherInput: fBox.input, readValue: readParents };
+          controlEl = grid;
         } else if (field.key === 'bcs_score') {
           controlEl = document.createElement('select');
           controlEl.className = 'w-full border border-sage-500/50 rounded-xl px-2.5 py-2 text-sm bg-linen text-ink';
@@ -1683,7 +1927,7 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
           }
         }
 
-        if (!birthDateInline) {
+        if (!birthDateInline && !parentHeightsInline) {
           controlEl.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -1699,14 +1943,23 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
         }
 
         const btnRow = createEl('div', 'flex items-center justify-end gap-1.5');
-        if ((field.key === 'birth_date' && m.birth_date) || (field.key === 'target_weight' && m.target_weight)) {
+        const hasParentVal = Boolean(m.father_height_cm || m.mother_height_cm);
+        if (
+          (field.key === 'birth_date' && m.birth_date) ||
+          (field.key === 'target_weight' && m.target_weight) ||
+          (field.key === 'parent_heights' && hasParentVal)
+        ) {
           const clearBtn = createEl(
             'button',
             'mr-auto text-xs text-rosewood-600 hover:bg-rosewood-50 px-2.5 py-1.5 rounded-xl font-medium',
             t('common.clear')
           );
           clearBtn.type = 'button';
-          clearBtn.onclick = () => commitInlineField(field.key, '');
+          clearBtn.onclick = () =>
+            commitInlineField(
+              field.key,
+              field.key === 'parent_heights' ? { father: '', mother: '' } : ''
+            );
           btnRow.appendChild(clearBtn);
         }
 
@@ -1728,7 +1981,14 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
         );
         saveBtn.type = 'button';
         saveBtn.onclick = () =>
-          commitInlineField(field.key, birthDateInline ? birthDateInline.readParsed() : controlEl.value);
+          commitInlineField(
+            field.key,
+            birthDateInline
+              ? birthDateInline.readParsed()
+              : parentHeightsInline
+                ? parentHeightsInline.readValue()
+                : controlEl.value
+          );
 
         btnRow.append(cancelBtn, saveBtn);
         editRow.append(labelRow, controlEl);
@@ -1748,7 +2008,9 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
 
         if (field.key === 'birth_date' && birthDateInline?.yearInput) {
           queueMicrotask(() => birthDateInline.yearInput.focus());
-        } else if (field.key !== 'bcs_score' && field.key !== 'target_weight') {
+        } else if (field.key === 'parent_heights' && parentHeightsInline?.fatherInput) {
+          queueMicrotask(() => parentHeightsInline.fatherInput.focus());
+        } else if (field.key !== 'bcs_score' && field.key !== 'gender' && field.key !== 'target_weight') {
           queueMicrotask(() => {
             if (typeof controlEl.focus === 'function') {
               controlEl.focus();
@@ -1837,8 +2099,13 @@ export function openProfileModal(memberId, { onNavigateToChart, initialInlineFie
   // 渲染可點擊原地修改的檢視欄位
   renderProfileViewFields();
 
-  // 自動健康指標卡
-  renderProfileHealthCard(m, latest);
+  // 自動健康指標卡（含發育中小孩 WHO 成長曲線指標與一鍵補齊引導）
+  renderProfileHealthCard(m, latest, {
+    onCompleteProfile: (fieldKey) => {
+      activeProfileInlineField = fieldKey;
+      renderProfileViewFields();
+    }
+  });
 
   // 編輯模式欄位初始值
   document.getElementById('prof-breed-wrap').classList.toggle('hidden', !isPet);
@@ -2293,6 +2560,10 @@ export function initModals() {
   }
   attachWeightInputGuard(recWeightInput);
   attachHeightInputGuard(document.getElementById('rec-height'));
+  attachHeightInputGuard(document.getElementById('mem-father-height'));
+  attachHeightInputGuard(document.getElementById('mem-mother-height'));
+  attachHeightInputGuard(document.getElementById('prof-father-height'));
+  attachHeightInputGuard(document.getElementById('prof-mother-height'));
   attachWeightInputGuard(document.getElementById('mem-target'));
   attachWeightInputGuard(document.getElementById('prof-target'));
   wireBirthDateInputs(
@@ -2306,7 +2577,16 @@ export function initModals() {
     document.getElementById('prof-birth-day')
   );
 
-  // 切換成員類型時自動切換家人（身高與追蹤開關）與毛孩（品種、BCS）欄位，並在未手動挑頭像時貼心帶入對應風格頭像
+  const memTrackHeightEl = document.getElementById('mem-track-height');
+  if (memTrackHeightEl) {
+    memTrackHeightEl.onchange = () => syncParentHeightsVisibility('mem');
+  }
+  const profTrackHeightEl = document.getElementById('prof-track-height');
+  if (profTrackHeightEl) {
+    profTrackHeightEl.onchange = () => syncParentHeightsVisibility('prof');
+  }
+
+  // 切換成員類型時自動切換家人（性別、身高、追蹤開關、父母身高）與毛孩（品種、BCS）欄位，並在未手動挑頭像時貼心帶入對應風格頭像
   document.getElementById('mem-type').onchange = (e) => {
     const nextType = e.target.value;
     const isPet = isPetType(nextType);
@@ -2315,8 +2595,15 @@ export function initModals() {
     document.getElementById('mem-bcs-wrap').classList.toggle('hidden', !isPet);
     if (isPet) {
       document.getElementById('mem-height').value = '';
+      const genderEl = document.getElementById('mem-gender');
+      if (genderEl) genderEl.value = '';
       const trackEl = document.getElementById('mem-track-height');
       if (trackEl) trackEl.checked = false;
+      const fatherEl = document.getElementById('mem-father-height');
+      if (fatherEl) fatherEl.value = '';
+      const motherEl = document.getElementById('mem-mother-height');
+      if (motherEl) motherEl.value = '';
+      syncParentHeightsVisibility('mem');
     } else {
       document.getElementById('mem-breed').value = '';
       document.getElementById('mem-bcs').value = '';
@@ -2537,7 +2824,7 @@ export function initModals() {
     }
   };
 
-  // 表單送出：樂觀新增或編輯成員（含自訂頭像、品種、生日、BCS 與隱私設定）
+  // 表單送出：樂觀新增或編輯成員（含自訂頭像、品種、生日、性別、BCS、父母身高與隱私設定）
   document.getElementById('form-member').onsubmit = (e) => {
     e.preventDefault();
     const unitLabel = getWeightUnitLabel();
@@ -2551,6 +2838,9 @@ export function initModals() {
     const rawBreed = isPet ? document.getElementById('mem-breed').value.trim() : '';
     const breed = isPet ? (rawBreed || null) : null;
     const birthParsed = readBirthDateGroup('mem');
+    const genderParsed = isPet
+      ? { value: null }
+      : parseOptionalGenderInput(document.getElementById('mem-gender')?.value ?? '');
     const bcsParsed = isPet ? parseOptionalBcsInput(document.getElementById('mem-bcs').value) : { value: null };
     const heightParsed = isPet
       ? { value: null }
@@ -2560,6 +2850,14 @@ export function initModals() {
           max: 300,
           label: t('memberModal.height')
         });
+    const memFatherInput = document.getElementById('mem-father-height');
+    const memMotherInput = document.getElementById('mem-mother-height');
+    const fatherHeightParsed = isPet
+      ? { value: null }
+      : parseOptionalParentHeightInput(memFatherInput?.value ?? '', t('memberModal.fatherHeight'));
+    const motherHeightParsed = isPet
+      ? { value: null }
+      : parseOptionalParentHeightInput(memMotherInput?.value ?? '', t('memberModal.motherHeight'));
 
     const privacyData = extractPrivacySubmitPayload('mem', existingMember);
     if (privacyData.error) {
@@ -2579,8 +2877,21 @@ export function initModals() {
     if (!VALID_MEMBER_TYPES.has(type)) return showToast(t('val.memberTypeInvalid'), true);
     if (rawBreed.length > 40) return showToast(t('val.breedLength'), true);
     if (birthParsed.error) return showToast(birthParsed.error, true);
+    if (genderParsed.error) return showToast(genderParsed.error, true);
     if (bcsParsed.error) return showToast(bcsParsed.error, true);
     if (heightParsed.error) return showToast(heightParsed.error, true);
+    if (fatherHeightParsed.error) {
+      setWeightInputErrorState(memFatherInput, true);
+      memFatherInput?.focus?.();
+      return showToast(fatherHeightParsed.error, true);
+    }
+    setWeightInputErrorState(memFatherInput, false);
+    if (motherHeightParsed.error) {
+      setWeightInputErrorState(memMotherInput, true);
+      memMotherInput?.focus?.();
+      return showToast(motherHeightParsed.error, true);
+    }
+    setWeightInputErrorState(memMotherInput, false);
     if (targetParsed.error) {
       setWeightInputErrorState(memTargetInput, true);
       memTargetInput.focus();
@@ -2600,7 +2911,10 @@ export function initModals() {
         updatePayload.breed = breed;
         updatePayload.bcs_score = bcsParsed.value;
       } else {
+        updatePayload.gender = genderParsed.value;
         updatePayload.track_height = Boolean(document.getElementById('mem-track-height')?.checked);
+        updatePayload.father_height_cm = fatherHeightParsed.value;
+        updatePayload.mother_height_cm = motherHeightParsed.value;
       }
       if (!privacyData.locked) {
         updatePayload.target_weight = targetParsed.value;
@@ -2630,7 +2944,10 @@ export function initModals() {
         addPayload.bcs_score = bcsParsed.value;
         addPayload.pet_activity_factor = getDefaultPetFactorNumber(type);
       } else {
+        addPayload.gender = genderParsed.value;
         addPayload.track_height = Boolean(document.getElementById('mem-track-height')?.checked);
+        addPayload.father_height_cm = fatherHeightParsed.value;
+        addPayload.mother_height_cm = motherHeightParsed.value;
       }
       if (privacyData.privacy_pin) addPayload.privacy_pin = privacyData.privacy_pin;
 
@@ -2641,7 +2958,7 @@ export function initModals() {
     }
   };
 
-  // 表單送出：樂觀更新個人資訊（含名稱、頭像、品種、生日、BCS、隱私設定、身高、身高追蹤、目標體重）
+  // 表單送出：樂觀更新個人資訊（含名稱、頭像、品種、生日、性別、BCS、隱私設定、身高、身高追蹤、父母身高、目標體重）
   document.getElementById('form-profile').onsubmit = (e) => {
     e.preventDefault();
     const unitLabel = getWeightUnitLabel();
@@ -2654,6 +2971,9 @@ export function initModals() {
     const rawBreed = isPet ? document.getElementById('prof-breed').value.trim() : '';
     const breed = isPet ? (rawBreed || null) : null;
     const birthParsed = readBirthDateGroup('prof');
+    const genderParsed = isPet
+      ? { value: null }
+      : parseOptionalGenderInput(document.getElementById('prof-gender')?.value ?? '');
     const bcsParsed = isPet ? parseOptionalBcsInput(document.getElementById('prof-bcs').value) : { value: null };
     const heightParsed = isPet
       ? { value: null }
@@ -2663,6 +2983,14 @@ export function initModals() {
           max: 300,
           label: t('memberModal.height')
         });
+    const profFatherInput = document.getElementById('prof-father-height');
+    const profMotherInput = document.getElementById('prof-mother-height');
+    const fatherHeightParsed = isPet
+      ? { value: null }
+      : parseOptionalParentHeightInput(profFatherInput?.value ?? '', t('memberModal.fatherHeight'));
+    const motherHeightParsed = isPet
+      ? { value: null }
+      : parseOptionalParentHeightInput(profMotherInput?.value ?? '', t('memberModal.motherHeight'));
 
     const privacyData = extractPrivacySubmitPayload('prof', member);
     if (privacyData.error) {
@@ -2682,8 +3010,21 @@ export function initModals() {
     if (!name || name.length > 50) return showToast(t('val.nameLength'), true);
     if (rawBreed.length > 40) return showToast(t('val.breedLength'), true);
     if (birthParsed.error) return showToast(birthParsed.error, true);
+    if (genderParsed.error) return showToast(genderParsed.error, true);
     if (bcsParsed.error) return showToast(bcsParsed.error, true);
     if (heightParsed.error) return showToast(heightParsed.error, true);
+    if (fatherHeightParsed.error) {
+      setWeightInputErrorState(profFatherInput, true);
+      profFatherInput?.focus?.();
+      return showToast(fatherHeightParsed.error, true);
+    }
+    setWeightInputErrorState(profFatherInput, false);
+    if (motherHeightParsed.error) {
+      setWeightInputErrorState(profMotherInput, true);
+      profMotherInput?.focus?.();
+      return showToast(motherHeightParsed.error, true);
+    }
+    setWeightInputErrorState(profMotherInput, false);
     if (targetParsed.error) {
       setWeightInputErrorState(profTargetInput, true);
       profTargetInput.focus();
@@ -2701,7 +3042,10 @@ export function initModals() {
       updatePayload.breed = breed;
       updatePayload.bcs_score = bcsParsed.value;
     } else {
+      updatePayload.gender = genderParsed.value;
       updatePayload.track_height = Boolean(document.getElementById('prof-track-height')?.checked);
+      updatePayload.father_height_cm = fatherHeightParsed.value;
+      updatePayload.mother_height_cm = motherHeightParsed.value;
     }
     if (!privacyData.locked) {
       updatePayload.target_weight = targetParsed.value;

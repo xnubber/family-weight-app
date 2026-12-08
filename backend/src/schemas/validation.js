@@ -73,6 +73,19 @@ const petActivityFactorSchema = z
   .nullable()
   .optional();
 
+const genderSchema = z
+  .enum(['male', 'female'], { message: '生理性別必須為 male 或 female' })
+  .nullable()
+  .optional();
+
+const parentHeightSchema = z
+  .number({ message: '父母身高必須為數字' })
+  .finite('父母身高必須為有效數值')
+  .min(100, '父母身高須介於 100–250 cm')
+  .max(250, '父母身高須介於 100–250 cm')
+  .nullable()
+  .optional();
+
 // Zod 嚴格輸入驗證 Schema（z.strictObject 拒絕任何未定義的額外欄位，防止 Mass Assignment）
 export const uuidSchema = z.uuid('無效的資源識別碼');
 
@@ -83,6 +96,9 @@ export const createMemberSchema = z.strictObject({
   avatar: avatarSchema,
   breed: breedSchema,
   birth_date: birthDateSchema,
+  gender: genderSchema,
+  father_height_cm: parentHeightSchema,
+  mother_height_cm: parentHeightSchema,
   bcs_score: bcsScoreSchema,
   pet_activity_factor: petActivityFactorSchema,
   hide_weight: z.boolean({ message: '隱私設定必須為布林值' }).optional(),
@@ -115,6 +131,9 @@ export const updateMemberSchema = z
     avatar: avatarSchema,
     breed: breedSchema,
     birth_date: birthDateSchema,
+    gender: genderSchema,
+    father_height_cm: parentHeightSchema,
+    mother_height_cm: parentHeightSchema,
     bcs_score: bcsScoreSchema,
     pet_activity_factor: petActivityFactorSchema,
     hide_weight: z.boolean({ message: '隱私設定必須為布林值' }).optional(),
@@ -151,6 +170,9 @@ export const updateMemberSchema = z
       data.avatar !== undefined ||
       data.breed !== undefined ||
       data.birth_date !== undefined ||
+      data.gender !== undefined ||
+      data.father_height_cm !== undefined ||
+      data.mother_height_cm !== undefined ||
       data.bcs_score !== undefined ||
       data.pet_activity_factor !== undefined ||
       data.hide_weight !== undefined ||

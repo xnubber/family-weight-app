@@ -163,6 +163,8 @@ export function optimisticAddMember(payload) {
   const hasPrivacyPin = Boolean(hideWeight && payload.privacy_pin);
   const trackHeight = payload.type === 'human' && Boolean(payload.track_height);
 
+  const isPet = payload.type === 'cat' || payload.type === 'dog';
+
   const optimisticMember = {
     id: tempId,
     family_code: targetFamilyCode,
@@ -171,12 +173,15 @@ export function optimisticAddMember(payload) {
     avatar: payload.avatar ?? null,
     breed: payload.breed ?? null,
     birth_date: payload.birth_date ?? null,
+    gender: isPet ? null : (payload.gender ?? null),
     bcs_score: payload.bcs_score ?? null,
     pet_activity_factor: payload.pet_activity_factor ?? null,
     hide_weight: hideWeight,
     track_height: trackHeight,
     has_privacy_pin: hasPrivacyPin,
     height_cm: payload.height_cm ?? null,
+    father_height_cm: isPet ? null : (payload.father_height_cm ?? null),
+    mother_height_cm: isPet ? null : (payload.mother_height_cm ?? null),
     target_weight: payload.target_weight ?? null,
     created_at: nowIso
   };
@@ -237,7 +242,7 @@ export function optimisticAddMember(payload) {
   });
 }
 
-// 2. 樂觀更新成員（名稱、頭像、品種、生日、BCS、活動係數、隱私設定、身高、身高追蹤、目標體重）
+// 2. 樂觀更新成員（名稱、頭像、品種、生日、性別、BCS、活動係數、隱私設定、身高、身高追蹤、父母身高、目標體重）
 export function optimisticUpdateMember(rawMemberId, payload) {
   const targetFamilyCode = state.familyCode;
   const currentId = resolveId(rawMemberId);
@@ -259,9 +264,12 @@ export function optimisticUpdateMember(rawMemberId, payload) {
   if (payload.birth_date !== undefined) member.birth_date = payload.birth_date;
   if (payload.bcs_score !== undefined) member.bcs_score = payload.bcs_score;
   if (payload.pet_activity_factor !== undefined) member.pet_activity_factor = payload.pet_activity_factor;
-  if (payload.height_cm !== undefined) member.height_cm = payload.height_cm;
-  if (payload.track_height !== undefined && member.type === 'human') {
-    member.track_height = Boolean(payload.track_height);
+  if (member.type === 'human') {
+    if (payload.height_cm !== undefined) member.height_cm = payload.height_cm;
+    if (payload.track_height !== undefined) member.track_height = Boolean(payload.track_height);
+    if (payload.gender !== undefined) member.gender = payload.gender;
+    if (payload.father_height_cm !== undefined) member.father_height_cm = payload.father_height_cm;
+    if (payload.mother_height_cm !== undefined) member.mother_height_cm = payload.mother_height_cm;
   }
   if (payload.target_weight !== undefined) member.target_weight = payload.target_weight;
 

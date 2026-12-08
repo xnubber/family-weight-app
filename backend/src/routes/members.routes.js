@@ -46,6 +46,9 @@ const OPTIONAL_MEMBER_COLUMNS = [
   'privacy_pin_hash',
   'breed',
   'birth_date',
+  'gender',
+  'father_height_cm',
+  'mother_height_cm',
   'bcs_score',
   'pet_activity_factor',
   'sort_order',
@@ -120,6 +123,9 @@ router.post('/', asyncHandler(async (req, res) => {
     avatar,
     breed,
     birth_date,
+    gender,
+    father_height_cm,
+    mother_height_cm,
     bcs_score,
     pet_activity_factor,
     hide_weight,
@@ -150,8 +156,11 @@ router.post('/', asyncHandler(async (req, res) => {
     if (breed !== undefined) insertPayload.breed = breed;
     if (bcs_score !== undefined) insertPayload.bcs_score = bcs_score;
     if (pet_activity_factor !== undefined) insertPayload.pet_activity_factor = pet_activity_factor;
-  } else if (track_height !== undefined) {
-    insertPayload.track_height = Boolean(track_height);
+  } else {
+    if (track_height !== undefined) insertPayload.track_height = Boolean(track_height);
+    if (gender !== undefined) insertPayload.gender = gender;
+    if (father_height_cm !== undefined) insertPayload.father_height_cm = father_height_cm;
+    if (mother_height_cm !== undefined) insertPayload.mother_height_cm = mother_height_cm;
   }
   if (hide_weight !== undefined) insertPayload.hide_weight = Boolean(hide_weight);
   if (hide_weight && privacy_pin) {
@@ -310,6 +319,13 @@ router.put('/:id', asyncHandler(async (req, res) => {
   } else {
     if (bodyParsed.data.height_cm !== undefined) updatePayload.height_cm = bodyParsed.data.height_cm;
     if (bodyParsed.data.track_height !== undefined) updatePayload.track_height = Boolean(bodyParsed.data.track_height);
+    if (bodyParsed.data.gender !== undefined) updatePayload.gender = bodyParsed.data.gender;
+    if (bodyParsed.data.father_height_cm !== undefined) {
+      updatePayload.father_height_cm = bodyParsed.data.father_height_cm;
+    }
+    if (bodyParsed.data.mother_height_cm !== undefined) {
+      updatePayload.mother_height_cm = bodyParsed.data.mother_height_cm;
+    }
   }
   if (bodyParsed.data.target_weight !== undefined) updatePayload.target_weight = bodyParsed.data.target_weight;
   if (bodyParsed.data.hide_weight !== undefined) {

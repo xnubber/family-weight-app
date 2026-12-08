@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS public.members (
     CONSTRAINT members_pet_activity_factor_check CHECK (pet_activity_factor IS NULL OR (pet_activity_factor >= 0.5 AND pet_activity_factor <= 5.0)),
   height_cm NUMERIC(5, 1)
     CONSTRAINT members_height_cm_check CHECK (height_cm IS NULL OR (height_cm >= 20 AND height_cm <= 300)),
+  gender TEXT
+    CONSTRAINT members_gender_check CHECK (gender IS NULL OR gender IN ('male', 'female')),
+  father_height_cm NUMERIC(5, 1)
+    CONSTRAINT members_father_height_cm_check CHECK (father_height_cm IS NULL OR (father_height_cm >= 100 AND father_height_cm <= 250)),
+  mother_height_cm NUMERIC(5, 1)
+    CONSTRAINT members_mother_height_cm_check CHECK (mother_height_cm IS NULL OR (mother_height_cm >= 100 AND mother_height_cm <= 250)),
   track_height BOOLEAN NOT NULL DEFAULT FALSE,
   target_weight NUMERIC(6, 2)
     CONSTRAINT members_target_weight_check CHECK (target_weight IS NULL OR (target_weight >= 0.1 AND target_weight <= 500)),

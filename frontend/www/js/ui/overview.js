@@ -8,8 +8,13 @@ import {
   calculateWeeklyWeightChangePct,
   formatHeightCm,
   formatHeightDeltaCm,
-  getBcsMeta
+  getBcsMeta,
+  getLocalTodayDate
 } from '../utils/metrics.js';
+import {
+  evaluateChildHeightGrowth,
+  formatPercentileLabel
+} from '../utils/growthCurve.js';
 import { createAvatarNode, resolveMemberAvatar } from '../utils/avatars.js';
 import {
   MASKED_WEIGHT,
@@ -491,6 +496,14 @@ export function renderOverview({ onSelectMember, onReorderMembers = null, onTogg
     const latestHeightVal = latestHeightRec
       ? Number(latestHeightRec.height_cm)
       : (isHeightTracked && m.height_cm !== null && m.height_cm !== undefined ? Number(m.height_cm) : null);
+    const heightGrowthEval = isHeightTracked && latestHeightVal !== null && Number.isFinite(latestHeightVal)
+      ? evaluateChildHeightGrowth({
+          heightCm: latestHeightVal,
+          birthDate: m.birth_date,
+          gender: m.gender,
+          recordedAt: latestHeightRec?.recorded_at || getLocalTodayDate()
+        })
+      : null;
     const heightDiffNum = latestHeightRec && prevHeightRec
       ? Number((Number(latestHeightRec.height_cm) - Number(prevHeightRec.height_cm)).toFixed(1))
       : null;
@@ -595,6 +608,15 @@ export function renderOverview({ onSelectMember, onReorderMembers = null, onTogg
       createEl('span', 'font-semibold text-base text-ink leading-snug break-words', String(m.name ?? '')),
       createEl('span', `shrink-0 max-w-[9rem] truncate text-[12px] px-2 py-0.5 rounded-full font-medium leading-none ${typeMeta.pillClass}`, badgeLabel)
     );
+    if (heightGrowthEval?.status === 'ok') {
+      const pctBadge = createEl(
+        'span',
+        `shrink-0 text-[12px] px-2 py-0.5 rounded-full font-medium leading-none tabular-nums border ${heightGrowthEval.band.badgeClass}`,
+        `WHO ${formatPercentileLabel(heightGrowthEval.percentile)}`
+      );
+      pctBadge.setAttribute('title', `${t('growth.cardTitle')} · ${t(`growth.band.${heightGrowthEval.band.key}`)}`);
+      nameLine.appendChild(pctBadge);
+    }
     if (isPrivacyOn) {
       const canToggle = typeof onTogglePrivacy === 'function';
       const privToggle = createEl(

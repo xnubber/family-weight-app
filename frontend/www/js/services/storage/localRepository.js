@@ -258,12 +258,27 @@ function withWriteLock(fn) {
   return run;
 }
 
+function normalizeGender(val) {
+  if (val === 'male' || val === 'female') return val;
+  return null;
+}
+
+function normalizeParentHeight(val) {
+  const num = normalizeNullableNumber(val);
+  if (num === null || num < 100 || num > 250) return null;
+  return Number(num.toFixed(1));
+}
+
 function sanitizeMemberOutput(row) {
   const { privacy_pin_hash, ...rest } = row;
+  const isPet = row.type === 'cat' || row.type === 'dog';
   return {
     ...rest,
+    gender: isPet ? null : normalizeGender(row.gender),
+    father_height_cm: isPet ? null : normalizeParentHeight(row.father_height_cm),
+    mother_height_cm: isPet ? null : normalizeParentHeight(row.mother_height_cm),
     hide_weight: Boolean(row.hide_weight),
-    track_height: row.type === 'human' && Boolean(row.track_height),
+    track_height: !isPet && Boolean(row.track_height),
     has_privacy_pin: Boolean(privacy_pin_hash)
   };
 }
@@ -367,6 +382,9 @@ function validateBackupDataset(raw) {
     const isPet = type === 'cat' || type === 'dog';
     const heightVal = !isPet ? normalizeNullableNumber(m.height_cm) : null;
     const validHeight = heightVal !== null && heightVal >= 20 && heightVal <= 300 ? Number(heightVal.toFixed(1)) : null;
+    const validGender = !isPet ? normalizeGender(m.gender) : null;
+    const validFatherHeight = !isPet ? normalizeParentHeight(m.father_height_cm) : null;
+    const validMotherHeight = !isPet ? normalizeParentHeight(m.mother_height_cm) : null;
     const targetVal = normalizeNullableNumber(m.target_weight);
     const validTarget = targetVal !== null && targetVal >= 0.1 && targetVal <= 500 ? Number(targetVal.toFixed(2)) : null;
     const bcsVal = isPet ? normalizeNullableNumber(m.bcs_score) : null;
@@ -386,12 +404,15 @@ function validateBackupDataset(raw) {
       avatar: typeof m.avatar === 'string' && m.avatar.trim() ? m.avatar.trim().slice(0, 40) : null,
       breed: isPet && typeof m.breed === 'string' && m.breed.trim() ? m.breed.trim().slice(0, 40) : null,
       birth_date: birthDate,
+      gender: validGender,
       bcs_score: validBcs,
       pet_activity_factor: validAct,
       hide_weight: Boolean(m.hide_weight),
       privacy_pin_hash: Boolean(m.hide_weight) ? pinHash : null,
       track_height: !isPet && Boolean(m.track_height),
       height_cm: validHeight,
+      father_height_cm: validFatherHeight,
+      mother_height_cm: validMotherHeight,
       target_weight: validTarget,
       sort_order: Number.isInteger(m.sort_order) ? m.sort_order : i,
       created_at: typeof m.created_at === 'string' && m.created_at ? m.created_at : nowIso
@@ -508,12 +529,15 @@ export const LocalRepository = {
         avatar: payload.avatar ?? null,
         breed: isPet ? (payload.breed ?? null) : null,
         birth_date: payload.birth_date ?? null,
+        gender: isPet ? null : normalizeGender(payload.gender),
         bcs_score: isPet ? (payload.bcs_score ?? null) : null,
         pet_activity_factor: isPet ? (payload.pet_activity_factor ?? null) : null,
         hide_weight: hideWeight,
         privacy_pin_hash: pinHash,
         track_height: !isPet && Boolean(payload.track_height),
         height_cm: isPet ? null : (payload.height_cm ?? null),
+        father_height_cm: isPet ? null : normalizeParentHeight(payload.father_height_cm),
+        mother_height_cm: isPet ? null : normalizeParentHeight(payload.mother_height_cm),
         target_weight: payload.target_weight ?? null,
         sort_order: dataset.members.length,
         created_at: nowIso
@@ -581,6 +605,13 @@ export const LocalRepository = {
       } else {
         if (payload.height_cm !== undefined) updated.height_cm = payload.height_cm;
         if (payload.track_height !== undefined) updated.track_height = Boolean(payload.track_height);
+        if (payload.gender !== undefined) updated.gender = normalizeGender(payload.gender);
+        if (payload.father_height_cm !== undefined) {
+          updated.father_height_cm = normalizeParentHeight(payload.father_height_cm);
+        }
+        if (payload.mother_height_cm !== undefined) {
+          updated.mother_height_cm = normalizeParentHeight(payload.mother_height_cm);
+        }
       }
       if (payload.target_weight !== undefined) updated.target_weight = payload.target_weight;
 
@@ -746,7 +777,7 @@ export const LocalRepository = {
   },
 
   // 匯出本機完整 JSON 備份檔（保留 PBKDF2 雜湊密碼，絕不含明碼）
-  async exportBackupSnapshot({ appVersion = '2.18.2', edition = 'store' } = {}) {
+  async exportBackupSnapshot({ appVersion = '2.19.0', edition = 'store' } = {}) {
     const dataset = await readDataset();
     return {
       schema: 'kinpaws-backup',
