@@ -11,6 +11,7 @@
 
 | 日期 | 版本號 | 對應 Commit | 修改內容摘要 |
 | :--- | :--- | :--- | :--- |
+| 2026-12-08 | **v2.20.0** | `0923435` | 全面前端架構重構與體驗／效能／可靠性升級：新增 `theme-boot.js` 消除深色模式首屏閃爍並清除 CSS／Chart.js 寫死色碼；以自訂無障礙彈窗 `#modal-confirm`（含背景捲動鎖定與鍵盤 Focus Trap）全面取代原生 `confirm()` 並補齊 ARIA 語意；新增 `AbortController` 15 秒請求逾時與寫入佇列指數退避重試；建立零依賴 Node 22 自動化測試與靜態安全稽核（34 項測試）；拆分 `i18n.js` 按需動態載入語系檔，以 Facade 模式模組化 `modals.js`（-96.6%）與 `charts.js`（-90.5%），並導入 O(1) Map 資料索引、Dirty-Tab 局部延遲渲染與 Chart.js 實例複用 |
 | 2026-12-08 | **v2.19.0** | `fd3c87f` | 雙版本（雲端版與離線單機版）全面新增 **WHO 0–19 歲小孩身高成長曲線指標計算功能**：內建男／女童 WHO 身高對年齡 LMS 參考表（0–5 歲同國健署兒童手冊並延伸至 19 歲），新增生理性別與父母身高欄位（附 `008_child_growth_fields.sql` 與本機 IndexedDB／JSON 備份還原支援），提供百分位／Z 分數／同齡 P50 差值／年化成長速率（`cm/年`）／遺傳目標身高分析卡、身高趨勢圖 WHO P3–P97 參考曲線疊加、長按點位與歷史紀錄百分位標註 |
 | 2026-11-26 | **v2.18.2** | `b9e6fa6` | 修正自用版（及無廣告狀態）底部導覽列下方殘留空隙：`.app-bottom-nav` 改為固定貼齊 `bottom: 0` 並改以內部 `padding-bottom: var(--safe-bottom)` 吸收安全區高度，僅於商店版實際顯示原生廣告時才套用 `html.has-ad-banner` 上移 |
 | 2026-11-26 | **v2.18.1** | `f5b5a30` | 自用雲端版徹底移除所有廣告相關設計（零廣告組態欄位、不載入 `adBanner.js`、移除 `#ad-banner-spacer`／廣告隱私條款與 Pro 廣告 DOM、解耦底部安全區 CSS）；精準對齊歷史紀錄三欄版面（左／右欄皆改固定 `w-[5.75rem]` 與統一列高 `min-h-[3.5rem]`，消除右側分隔線參差與左欄溢出） |
@@ -75,6 +76,20 @@
 ---
 
 ## 各版本詳細變更紀錄
+
+### v2.20.0（2026-12-08）
+- **對應 Commit**：`0923435`
+- **修改內容**：
+  - **Phase 1 — 體驗修復、無障礙（A11y）與網路強健性（`theme-boot.js`、`input.css`、`index.html`、`dom.js`、`api.js`、`syncQueue.js`、`settings.js`）**：
+    - 新增 `<head>` 同步載入的 `theme-boot.js` 於首次繪製前套用 `data-theme` 與 `theme-color`，徹底消除深色模式首屏白屏閃爍（FOUC）；清除 `input.css` 與 Chart.js 準星中寫死的淺色色碼，全面改用主題 CSS 變數。
+    - 新增統一風格無障礙確認對話框 `#modal-confirm` 與 Promise API `showConfirmDialog()`，全面取代全站原生 `window.confirm()`（涵蓋刪除成員、刪除體重／身高紀錄、異常體重確認、還原與清除資料）；補齊 8 個彈窗的 `role="dialog"`／`aria-modal="true"`、背景捲動鎖定（`modal-scroll-locked`）、鍵盤 Focus Trap 與關閉後焦點還原、`#toast` `aria-live="polite"`、導覽列 `aria-current="page"`，並移除 viewport 的 `maximum-scale=1.0, user-scalable=no` 縮放限制；記錄表單提交加上 `isRecordSubmitting` 防雙擊連點鎖定。
+    - `api.js` 加入 `AbortController` 15 秒請求逾時與 `err.isRetryable` 錯誤分類；`syncQueue.js` 針對暫時性網路／5xx 錯誤實作指數退避重試（`800ms` → `2000ms`）。
+  - **Phase 2 — 零依賴自動化測試與靜態稽核（`frontend/tests/*.test.mjs`、`frontend/package.json`、`validation.js`）**：
+    - 採用 Node 22 內建 `node --test` 建立 5 組測試檔案（共 34 項測試），涵蓋核心指標計算（`metrics.test.mjs`）、WHO 成長曲線引擎（`growthCurve.test.mjs`）、單位換算與輸入驗證防呆（`validationAndUnits.test.mjs`）、單機儲存庫 CRUD／PBKDF2 PIN 驗證鎖定／備份還原（`localRepository.test.mjs`），以及三語 644 鍵 100% 完整性、嚴格 CSP／零 XSS 沉點與零原生 `confirm()` 靜態稽核（`staticAudit.test.mjs`）；並新增 `npm test` 與 `npm run check` 指令。
+  - **Phase 3 — 模組化架構重構與執行期效能優化（`i18n.js`、`locales/*`、`charts.js`、`charts/*`、`modals.js`、`modals/*`、`state.js`、`overview.js`、`app.js`）**：
+    - `i18n.js`（2,203 → 158 行，-92.8%）拆分出 `locales/{zh-TW,en,ja}.js`，`zh-TW` 靜態內建、`en`/`ja` 動態按需 `import()`，由非同步 `bootstrap()` 確保語系就緒後再翻譯首屏。
+    - 以零破壞性 Facade 模式拆分巨型 UI 檔：`modals.js`（3,063 → 103 行，-96.6%）拆分為 `shared`／`privacyModal`／`memberModal`／`recordModal`／`profileModal`；`charts.js`（1,912 → 181 行，-90.5%）拆分為 `chartStats`／`historyList`／`weightChart`（完全無循環依賴）。
+    - 於 `state.js` 建立 O(1) Map 資料索引快取取代全站重複 `.filter()` 掃描；於 `app.js` 導入 Dirty-Tab 局部延遲渲染僅重繪可見分頁；於 `weightChart.js` 實作 Chart.js 實例複用（`chartInstance.update()`）避免重複銷毀重建 Canvas。
 
 ### v2.19.0（2026-12-08）
 - **對應 Commit**：`fd3c87f`
