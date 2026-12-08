@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isValidBirthDate, isValidRecordedDate } from '../utils/date.js';
+import { getBackendMessage, translateZodMessage } from '../utils/messages.js';
 
 // 家庭同步碼驗證規則：12-64 字元英數字、- 或 _，禁止使用弱預設碼
 export const FAMILY_CODE_REGEX = /^[A-Za-z0-9_-]{12,64}$/;
@@ -238,8 +239,6 @@ export const createHeightRecordSchema = z.strictObject({
     .optional()
     .transform((v) => v ?? '')
 });
-
-import { getBackendMessage, translateZodMessage } from '../utils/messages.js';
 
 export function formatZodError(error, localeOrReq = 'zh-TW') {
   const locale = typeof localeOrReq === 'string'

@@ -134,16 +134,28 @@ export function openMemberModal(member = null) {
     if (deleteWrap) deleteWrap.classList.remove('hidden');
     if (deleteBtn) {
       deleteBtn.onclick = async () => {
-        const confirmed = await showConfirmDialog({
-          title: t('confirm.deleteTitle'),
-          message: t('settings.deleteMemberConfirm'),
-          confirmLabel: t('confirm.deleteBtn'),
-          danger: true
-        });
-        if (!confirmed) return;
-        optimisticDeleteMember(member.id);
-        closeModal('modal-member');
-        showToast(t('settings.memberDeleted'));
+        const executeDelete = async () => {
+          const confirmed = await showConfirmDialog({
+            title: t('confirm.deleteTitle'),
+            message: t('settings.deleteMemberConfirm'),
+            confirmLabel: t('confirm.deleteBtn'),
+            danger: true
+          });
+          if (!confirmed) return;
+          optimisticDeleteMember(member.id);
+          closeModal('modal-member');
+          showToast(t('settings.memberDeleted'));
+        };
+
+        if (memberHasPrivacyPin(member) && !isMemberUnlocked(member.id)) {
+          requestMemberUnlock(member, () => {
+            targetInput.value = targetDisplay;
+            syncPrivacyFormUI('mem', member);
+            executeDelete();
+          });
+          return;
+        }
+        await executeDelete();
       };
     }
   } else {

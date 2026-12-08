@@ -10,6 +10,7 @@ import {
   migrateLocalPrivacy,
   removeLocalPrivacy,
   unlockMember,
+  getUnlockedPin,
   isMemberWeightHidden
 } from '../utils/privacy.js';
 import { t } from '../utils/i18n.js';
@@ -64,7 +65,10 @@ function syncMemberHeightFromRecords(memberId) {
   const member = state.appData.members.find((m) => m.id === memberId);
   if (!member || member.type !== 'human') return;
   const recs = (state.appData.heightRecords || []).filter((r) => r.member_id === memberId);
-  if (recs.length === 0) return;
+  if (recs.length === 0) {
+    member.height_cm = null;
+    return;
+  }
   const latest = recs[recs.length - 1];
   const val = Number(latest.height_cm);
   if (Number.isFinite(val)) {
@@ -383,11 +387,14 @@ export function optimisticUpdateMember(rawMemberId, payload) {
 }
 
 // 3. 樂觀刪除成員
-export function optimisticDeleteMember(rawMemberId) {
+export function optimisticDeleteMember(rawMemberId, { currentPin = null } = {}) {
   const targetFamilyCode = state.familyCode;
   const currentId = resolveId(rawMemberId);
   const member = state.appData.members.find((m) => m.id === currentId || m.id === rawMemberId);
   if (!member) return;
+
+  // 須在 removeLocalPrivacy 清除記憶體解鎖狀態前先擷取已驗證的個人 PIN
+  const verifiedPin = currentPin || getUnlockedPin(member.id) || getUnlockedPin(rawMemberId);
 
   const removedMember = { ...member };
   const removedRecords = state.appData.records.filter(
@@ -424,10 +431,21 @@ export function optimisticDeleteMember(rawMemberId) {
       const realId = resolveId(rawMemberId);
       // 若為尚未建立成功的暫時成員，直接結束無需呼叫後端
       if (isTempId(realId)) return;
-      await DataService.deleteMember(targetFamilyCode, realId);
+      await DataService.deleteMember(
+        targetFamilyCode,
+        realId,
+        verifiedPin ? { currentPin: verifiedPin } : undefined
+      );
     },
     rollback: () => {
       if (removedMember.avatar) saveLocalAvatar(removedMember.id, removedMember.avatar);
+      if (removedMember.hide_weight) {
+        saveLocalPrivacy(removedMember.id, {
+          hideWeight: true,
+          pin: verifiedPin || null,
+          keepExistingPin: Boolean(removedMember.has_privacy_pin)
+        });
+      }
       if (state.familyCode !== targetFamilyCode) return;
       const restoredId = resolveId(rawMemberId);
       state.appData.members.push({ ...removedMember, id: restoredId });
@@ -504,6 +522,7 @@ export function optimisticDeleteRecord(rawRecordId) {
     return false;
   }
 
+  const verifiedPin = owner ? getUnlockedPin(owner.id) : null;
   const removedRecord = { ...record };
   state.appData.records = state.appData.records.filter((r) => r.id !== record.id && r.id !== rawRecordId);
   onRenderCallback();
@@ -514,7 +533,11 @@ export function optimisticDeleteRecord(rawRecordId) {
     run: async () => {
       const realId = resolveId(rawRecordId);
       if (isTempId(realId)) return;
-      await DataService.deleteRecord(targetFamilyCode, realId);
+      await DataService.deleteRecord(
+        targetFamilyCode,
+        realId,
+        verifiedPin ? { currentPin: verifiedPin } : undefined
+      );
     },
     rollback: () => {
       if (state.familyCode !== targetFamilyCode) return;

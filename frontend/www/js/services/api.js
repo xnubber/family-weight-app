@@ -115,12 +115,18 @@ export const FamilyAPI = {
     request('/members/reorder', familyCode, { method: 'PUT', body: JSON.stringify({ member_ids: memberIds }) }),
   verifyMemberPin: (familyCode, id, pin) =>
     request(`/members/${encodeURIComponent(id)}/verify-pin`, familyCode, { method: 'POST', body: JSON.stringify({ pin }) }),
-  deleteMember: (familyCode, id) =>
-    request(`/members/${encodeURIComponent(id)}`, familyCode, { method: 'DELETE' }),
+  deleteMember: (familyCode, id, { currentPin } = {}) =>
+    request(`/members/${encodeURIComponent(id)}`, familyCode, {
+      method: 'DELETE',
+      ...(currentPin ? { headers: { 'X-Privacy-Pin': currentPin } } : {})
+    }),
   addRecord: (familyCode, payload) =>
     request('/records', familyCode, { method: 'POST', body: JSON.stringify({ ...payload, family_code: familyCode }) }),
-  deleteRecord: (familyCode, id) =>
-    request(`/records/${encodeURIComponent(id)}`, familyCode, { method: 'DELETE' }),
+  deleteRecord: (familyCode, id, { currentPin } = {}) =>
+    request(`/records/${encodeURIComponent(id)}`, familyCode, {
+      method: 'DELETE',
+      ...(currentPin ? { headers: { 'X-Privacy-Pin': currentPin } } : {})
+    }),
   addHeightRecord: (familyCode, payload) =>
     request('/height-records', familyCode, { method: 'POST', body: JSON.stringify({ ...payload, family_code: familyCode }) }),
   deleteHeightRecord: (familyCode, id) =>

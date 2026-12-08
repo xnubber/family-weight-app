@@ -59,9 +59,23 @@ CREATE TABLE IF NOT EXISTS public.height_records (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 2.6 目標體重歷史紀錄表（支援追蹤每次設定／變更目標體重的生效日期）
+CREATE TABLE IF NOT EXISTS public.target_weight_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  family_code TEXT NOT NULL,
+  member_id UUID NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
+  target_weight NUMERIC(6, 2)
+    CONSTRAINT target_weight_history_target_weight_check CHECK (target_weight IS NULL OR (target_weight >= 0.1 AND target_weight <= 500)),
+  effective_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- 3. 查詢效能複合索引
 CREATE INDEX IF NOT EXISTS idx_members_family_created
   ON public.members (family_code, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_members_family_sort_created
+  ON public.members (family_code, sort_order, created_at);
 
 CREATE INDEX IF NOT EXISTS idx_weight_records_family_recorded
   ON public.weight_records (family_code, recorded_at);
@@ -75,6 +89,12 @@ CREATE INDEX IF NOT EXISTS idx_height_records_family_recorded
 CREATE INDEX IF NOT EXISTS idx_height_records_member_recorded
   ON public.height_records (member_id, recorded_at);
 
+CREATE INDEX IF NOT EXISTS idx_height_records_member_recorded_created
+  ON public.height_records (family_code, member_id, recorded_at DESC, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_target_weight_history_family_member_date
+  ON public.target_weight_history (family_code, member_id, effective_date, created_at);
+
 -- 4. 啟用 RLS 並鎖定僅允許後端 service_role 存取（防止未授權 anon / authenticated 直接讀寫）
 ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.members FROM anon, authenticated;
@@ -87,3 +107,7 @@ GRANT ALL ON TABLE public.weight_records TO service_role;
 ALTER TABLE public.height_records ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.height_records FROM anon, authenticated;
 GRANT ALL ON TABLE public.height_records TO service_role;
+
+ALTER TABLE public.target_weight_history ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.target_weight_history FROM anon, authenticated;
+GRANT ALL ON TABLE public.target_weight_history TO service_role;

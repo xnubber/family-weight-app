@@ -63,10 +63,14 @@ test('LocalRepository manages members, weight/height records, growth fields, and
   assert.equal(all.members[0].height_cm, 111.4);
   assert.equal(all.targetHistory.length, 1);
 
-  // 刪除最新身高後應回退至前一筆身高
+  // 刪除最新身高後應回退至前一筆身高；刪完最後一筆應重設為 null
   await LocalRepository.deleteHeightRecord('local', hRec2.id);
   all = await LocalRepository.getAllData();
   assert.equal(all.members[0].height_cm, 110.2);
+
+  await LocalRepository.deleteHeightRecord('local', hRec1.id);
+  all = await LocalRepository.getAllData();
+  assert.equal(all.members[0].height_cm, null);
 
   // 寵物不允許新增身高紀錄
   const cat = await LocalRepository.addMember('local', { name: '咪咪', type: 'cat' });
@@ -84,7 +88,7 @@ test('LocalRepository manages members, weight/height records, growth fields, and
   assert.equal(all.targetHistory.length, 0);
 });
 
-test('LocalRepository enforces PBKDF2 PIN verification, lockout, and protected member updates', async () => {
+test('LocalRepository enforces PBKDF2 PIN verification, lockout, and protected member updates & deletes', async () => {
   const member = await LocalRepository.addMember('local', {
     name: '媽媽',
     type: 'human',
@@ -96,6 +100,12 @@ test('LocalRepository enforces PBKDF2 PIN verification, lockout, and protected m
   assert.equal(member.hide_weight, true);
   assert.equal(member.has_privacy_pin, true);
   assert.equal('privacy_pin_hash' in member, false);
+
+  const wRec = await LocalRepository.addRecord('local', {
+    member_id: member.id,
+    weight_kg: 53.5,
+    recorded_at: '2026-06-05'
+  });
 
   // 正確 PIN 驗證通過
   const ok = await LocalRepository.verifyMemberPin('local', member.id, '2468');
@@ -113,12 +123,24 @@ test('LocalRepository enforces PBKDF2 PIN verification, lockout, and protected m
     () => LocalRepository.updateMember('local', member.id, { target_weight: 52, current_pin: '9999' })
   );
 
-  // 提供正確 current_pin 後成功更新目標體重並寫入 targetHistory
+  // 提供正確 current_pin 後成功更新目標體重並寫入 targetHistory（並歸零失敗計數）
   const updated = await LocalRepository.updateMember('local', member.id, {
     target_weight: 52,
     current_pin: '2468'
   });
   assert.equal(updated.target_weight, 52);
+
+  // 未提供正確 current_pin 時不可刪除受保護成員之紀錄或成員本身
+  await assert.rejects(
+    () => LocalRepository.deleteRecord('local', wRec.id)
+  );
+  await assert.rejects(
+    () => LocalRepository.deleteMember('local', member.id)
+  );
+
+  // 提供正確 current_pin 後可刪除體重紀錄
+  await LocalRepository.deleteRecord('local', wRec.id, { currentPin: '2468' });
+  assert.equal((await LocalRepository.getAllData()).records.length, 0);
 
   // 連續錯誤 5 次後應觸發冷卻鎖定
   for (let i = 0; i < 5; i += 1) {

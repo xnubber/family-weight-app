@@ -104,6 +104,26 @@ const MOCK_MEMBERS = [
     ]
   },
   {
+    name: '小寶',
+    type: 'human',
+    avatar: 'human-short',
+    birth_date: '2021-05-12',
+    gender: 'male',
+    track_height: true,
+    height_cm: 112.4,
+    father_height_cm: 175,
+    mother_height_cm: 162,
+    target_weight: 20.0,
+    startWeight: 15.8,
+    endWeight: 19.2,
+    fluctuation: 0.25,
+    heightProgression: { startCm: 100.2, endCm: 112.4 },
+    targetHistory: [
+      { daysAgo: 180, target_weight: 19.0 },
+      { daysAgo: 30, target_weight: 20.0 }
+    ]
+  },
+  {
     name: '柴犬豆豆',
     type: 'dog',
     avatar: 'dog-shiba',
@@ -160,7 +180,28 @@ function generateRecords(memberId, config) {
   return records;
 }
 
-// 徹底清除指定家庭同步碼下的目標體重歷史、體重紀錄與成員資料
+// 為開啟身高追蹤的小孩產生近 12 個月成長紀錄
+function generateHeightRecords(memberId, config) {
+  if (!config.heightProgression) return [];
+  const { startCm, endCm } = config.heightProgression;
+  const rows = [];
+  const steps = 12;
+  for (let i = 0; i <= steps; i += 1) {
+    const daysAgo = (steps - i) * 30;
+    const progress = i / steps;
+    const height = Number((startCm + (endCm - startCm) * progress).toFixed(1));
+    rows.push({
+      family_code: FAMILY_CODE,
+      member_id: memberId,
+      height_cm: height,
+      recorded_at: getDateDaysAgo(daysAgo),
+      note: i === steps ? '最新量測' : ''
+    });
+  }
+  return rows;
+}
+
+// 徹底清除指定家庭同步碼下的目標體重歷史、身高紀錄、體重紀錄與成員資料
 async function clearFamilyData(familyCode) {
   let deletedHistoryCount = 0;
   const { data: delHistory, error: histErr } = await supabase
@@ -176,6 +217,22 @@ async function clearFamilyData(familyCode) {
     }
   } else {
     deletedHistoryCount = delHistory?.length || 0;
+  }
+
+  let deletedHeightCount = 0;
+  const { data: delHeights, error: heightErr } = await supabase
+    .from('height_records')
+    .delete()
+    .eq('family_code', familyCode)
+    .select('id');
+
+  if (heightErr) {
+    if (heightErr.code !== '42P01' && heightErr.code !== 'PGRST205') {
+      console.error('❌ 清除身高紀錄失敗:', heightErr.message);
+      process.exit(1);
+    }
+  } else {
+    deletedHeightCount = delHeights?.length || 0;
   }
 
   const { data: delRecords, error: recErr } = await supabase
@@ -203,6 +260,7 @@ async function clearFamilyData(familyCode) {
   return {
     members: delMembers?.length || 0,
     records: delRecords?.length || 0,
+    heightRecords: deletedHeightCount,
     targetHistory: deletedHistoryCount
   };
 }
@@ -211,7 +269,7 @@ async function runClean() {
   console.log(`🧹 開始清除家庭同步碼 [${FAMILY_CODE}] 的所有資料...`);
   const deleted = await clearFamilyData(FAMILY_CODE);
   console.log(
-    `✅ 清除完成！共刪除 ${deleted.members} 位成員、${deleted.records} 筆體重紀錄、${deleted.targetHistory} 筆目標體重歷史。`
+    `✅ 清除完成！共刪除 ${deleted.members} 位成員、${deleted.records} 筆體重紀錄、${deleted.heightRecords} 筆身高紀錄、${deleted.targetHistory} 筆目標體重歷史。`
   );
 }
 
@@ -222,13 +280,18 @@ async function runSeed() {
   await clearFamilyData(FAMILY_CODE);
 
   // 2. 寫入測試成員
-  const membersToInsert = MOCK_MEMBERS.map(({ name, type, avatar, height_cm, target_weight }) => ({
+  const membersToInsert = MOCK_MEMBERS.map((m) => ({
     family_code: FAMILY_CODE,
-    name,
-    type,
-    avatar,
-    height_cm,
-    target_weight
+    name: m.name,
+    type: m.type,
+    avatar: m.avatar,
+    birth_date: m.birth_date ?? null,
+    gender: m.gender ?? null,
+    track_height: Boolean(m.track_height),
+    height_cm: m.height_cm,
+    father_height_cm: m.father_height_cm ?? null,
+    mother_height_cm: m.mother_height_cm ?? null,
+    target_weight: m.target_weight
   }));
 
   let { data: insertedMembers, error: memError } = await supabase
@@ -236,9 +299,15 @@ async function runSeed() {
     .insert(membersToInsert)
     .select();
 
-  if (memError && String(memError.message || '').toLowerCase().includes('avatar')) {
-    console.warn('⚠️  members 表尚未新增 avatar 欄位，改以無 avatar 模式寫入（建議執行 backend/sql/002_dog_and_avatar.sql）');
-    const fallbackMembers = membersToInsert.map(({ avatar: _ignored, ...rest }) => rest);
+  if (memError && (memError.code === '42703' || memError.code === 'PGRST204')) {
+    console.warn('⚠️  members 表缺少部分擴充欄位，改以基礎欄位模式寫入（建議執行最新 SQL 遷移）');
+    const fallbackMembers = MOCK_MEMBERS.map(({ name, type, height_cm, target_weight }) => ({
+      family_code: FAMILY_CODE,
+      name,
+      type,
+      height_cm,
+      target_weight
+    }));
     const retry = await supabase.from('members').insert(fallbackMembers).select();
     insertedMembers = retry.data;
     memError = retry.error;
@@ -249,8 +318,9 @@ async function runSeed() {
     process.exit(1);
   }
 
-  // 3. 為每位成員產生並批次寫入體重紀錄與目標體重歷史
+  // 3. 為每位成員產生並批次寫入體重紀錄、身高紀錄與目標體重歷史
   let totalInserted = 0;
+  const heightRows = [];
   const historyRows = [];
   for (let i = 0; i < insertedMembers.length; i++) {
     const member = insertedMembers[i];
@@ -263,6 +333,9 @@ async function runSeed() {
       process.exit(1);
     }
 
+    const memberHeights = generateHeightRecords(member.id, config);
+    heightRows.push(...memberHeights);
+
     for (const h of config.targetHistory || []) {
       historyRows.push({
         family_code: FAMILY_CODE,
@@ -273,7 +346,16 @@ async function runSeed() {
     }
 
     totalInserted += records.length;
-    console.log(`✅ 已建立 ${member.name}（${member.type}）：${records.length} 筆體重紀錄`);
+    console.log(`✅ 已建立 ${member.name}（${member.type}）：${records.length} 筆體重紀錄${memberHeights.length ? `、${memberHeights.length} 筆身高紀錄` : ''}`);
+  }
+
+  if (heightRows.length > 0) {
+    const { error: heightErr } = await supabase.from('height_records').insert(heightRows);
+    if (heightErr) {
+      console.warn('⚠️  寫入 height_records 略過（請確認已執行 backend/sql/007_height_records.sql）:', heightErr.message);
+    } else {
+      console.log(`✅ 已建立 ${heightRows.length} 筆小孩身高成長紀錄`);
+    }
   }
 
   if (historyRows.length > 0) {
@@ -285,7 +367,7 @@ async function runSeed() {
     }
   }
 
-  console.log(`\n🎉 完成！共寫入 ${insertedMembers.length} 位成員、${totalInserted} 筆紀錄。`);
+  console.log(`\n🎉 完成！共寫入 ${insertedMembers.length} 位成員、${totalInserted} 筆體重紀錄。`);
   console.log(`💡 提示：腳本刻意包含 30 天超過兩年的舊資料，可順便驗證後端查詢過濾與自動清理功能。`);
   console.log(`🧹 若後續想一鍵刪除此批種子資料，請執行：npm run seed:clean -- --confirm ${FAMILY_CODE}`);
 }

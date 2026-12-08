@@ -39,12 +39,20 @@ const trustProxyHops = Number.isInteger(Number(process.env.TRUST_PROXY))
   ? Number(process.env.TRUST_PROXY)
   : 1;
 
+function parsePositiveIntEnv(raw, fallback, min = 1000, max = 120000) {
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < min || num > max) return fallback;
+  return num;
+}
+
 export const config = {
   port: process.env.PORT || 3000,
   isProduction,
   trustProxyHops,
   supabaseUrl: process.env.SUPABASE_URL,
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  supabaseTimeoutMs: parsePositiveIntEnv(process.env.SUPABASE_TIMEOUT_MS, 10000, 1000, 60000),
+  shutdownTimeoutMs: parsePositiveIntEnv(process.env.SHUTDOWN_TIMEOUT_MS, 10000, 1000, 60000),
   appApiKey: process.env.APP_API_KEY,
   allowedOrigins: new Set([...configuredOrigins, ...devOrigins])
 };

@@ -1,4 +1,8 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+
+const scryptAsync = promisify(crypto.scrypt);
+const MAX_PIN_LENGTH = 32;
 
 // 使用 SHA-256 + timingSafeEqual 進行常數時間金鑰比對，避免計時側通道與長度洩漏
 export function safeEqual(a, b) {
@@ -23,23 +27,31 @@ export function maskSensitiveUrl(rawUrl) {
   });
 }
 
-// 4 位數個人隱私 PIN 雜湊（scrypt + 隨機 16-byte 鹽值，嚴禁明碼儲存）
-export function hashPrivacyPin(pin) {
+// 4 位數個人隱私 PIN 非同步雜湊（scrypt + 隨機 16-byte 鹽值，避免阻塞 Node.js 事件迴圈）
+export async function hashPrivacyPin(pin) {
+  const normalized = String(pin ?? '').trim();
+  if (!normalized || normalized.length > MAX_PIN_LENGTH) {
+    throw new Error('Invalid PIN length');
+  }
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(String(pin), salt, 32).toString('hex');
-  return `scrypt$${salt}$${derived}`;
+  const derived = await scryptAsync(normalized, salt, 32);
+  return `scrypt$${salt}$${Buffer.from(derived).toString('hex')}`;
 }
 
-// 常數時間比對個人隱私 PIN
-export function verifyPrivacyPin(pin, storedHash) {
+// 非同步常數時間比對個人隱私 PIN（不阻塞 Event Loop）
+export async function verifyPrivacyPin(pin, storedHash) {
   if (typeof pin !== 'string' || typeof storedHash !== 'string') return false;
+  const normalized = pin.trim();
+  if (!normalized || normalized.length > MAX_PIN_LENGTH) return false;
   const parts = storedHash.split('$');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
   const [, salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
+  if (!salt || !expectedHex || !/^[0-9a-f]+$/i.test(expectedHex) || expectedHex.length % 2 !== 0) {
+    return false;
+  }
 
   try {
-    const derived = crypto.scryptSync(pin, salt, 32);
+    const derived = Buffer.from(await scryptAsync(normalized, salt, 32));
     const expected = Buffer.from(expectedHex, 'hex');
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);

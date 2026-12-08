@@ -2,7 +2,7 @@ import winston from 'winston';
 
 const { combine, timestamp, printf, colorize, errors } = winston.format;
 
-const SENSITIVE_KEY_PATTERN = /family[_-]?code|api[_-]?key|authorization|token|secret|password|name|weight/i;
+const SENSITIVE_KEY_PATTERN = /family[_-]?code|api[_-]?key|authorization|token|secret|password|pin|name|weight|height|birth|note/i;
 
 function maskValue(value) {
   const str = String(value ?? '');
@@ -11,7 +11,7 @@ function maskValue(value) {
 }
 
 // 遞迴遮罩敏感欄位並清理控制字元，避免敏感憑證與個資寫入日誌
-function redactMeta(obj, depth = 0) {
+export function redactMeta(obj, depth = 0) {
   if (depth > 4 || obj === null || obj === undefined) return obj;
   if (typeof obj === 'string') return obj.replace(/[\r\n\t]/g, ' ');
   if (Array.isArray(obj)) return obj.map((item) => redactMeta(item, depth + 1));
@@ -36,15 +36,22 @@ const logFormat = printf(({ level, message, timestamp, stack, ...meta }) => {
   return `[${timestamp}] [${level}]: ${body}${metaStr}`;
 });
 
+const isProduction = process.env.NODE_ENV === 'production';
+const shouldLogToFile = isProduction
+  ? process.env.LOG_TO_FILE === 'true'
+  : process.env.LOG_TO_FILE !== 'false';
+
 const transports = [
-  // 1. 輸出到終端機（帶顏色，Render / Zeabur 雲端後台會直接讀取這裡）
+  // 1. 輸出到終端機（雲端無狀態環境如 Render / Zeabur 直接收集 stdout；開發模式附加顏色）
   new winston.transports.Console({
-    format: combine(colorize(), timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }), logFormat)
+    format: isProduction
+      ? combine(timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }), logFormat)
+      : combine(colorize(), timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }), logFormat)
   })
 ];
 
-// 預設啟用本機檔案日誌並限制單檔 5MB、最多保留 5 份；雲端無狀態環境可設 LOG_TO_FILE=false 關閉
-if (process.env.LOG_TO_FILE !== 'false') {
+// 本機開發預設寫檔（單檔 5MB、最多 5 份）；正式無狀態環境預設僅輸出 stdout（需寫檔可設 LOG_TO_FILE=true）
+if (shouldLogToFile) {
   const fileOptions = {
     maxsize: 5 * 1024 * 1024, // 5 MB
     maxFiles: 5,

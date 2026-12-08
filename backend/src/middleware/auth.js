@@ -11,7 +11,11 @@ export function apiKeyAuth(req, res, next) {
 
   const clientKey = req.headers['x-api-key'];
   if (!safeEqual(clientKey, config.appApiKey)) {
-    logger.warn('無效的 API Key 存取嘗試', { ip: req.ip, path: maskSensitiveUrl(req.originalUrl) });
+    logger.warn('無效的 API Key 存取嘗試', {
+      ip: req.ip,
+      path: maskSensitiveUrl(req.originalUrl),
+      requestId: req.requestId
+    });
     return res.status(401).json({ error: getBackendMessage(req, 'unauthorized') });
   }
   next();
@@ -34,4 +38,11 @@ export function resolveFamilyCode(req, bodyCode) {
     };
   }
   return { familyCode: candidate };
+}
+
+// 安全擷取 Header 夾帶的個人 4 位數隱私 PIN（供受保護之 DELETE 等端點使用）
+export function extractPrivacyPinHeader(req) {
+  const raw = req.headers['x-privacy-pin'];
+  if (typeof raw !== 'string') return '';
+  return raw.trim();
 }

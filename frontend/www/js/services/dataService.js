@@ -16,9 +16,9 @@ export const DataService = {
   updateMember: (familyCode, id, payload) => getActiveRepository().updateMember(familyCode, id, payload),
   reorderMembers: (familyCode, memberIds) => getActiveRepository().reorderMembers(familyCode, memberIds),
   verifyMemberPin: (familyCode, id, pin) => getActiveRepository().verifyMemberPin(familyCode, id, pin),
-  deleteMember: (familyCode, id) => getActiveRepository().deleteMember(familyCode, id),
+  deleteMember: (familyCode, id, options) => getActiveRepository().deleteMember(familyCode, id, options),
   addRecord: (familyCode, payload) => getActiveRepository().addRecord(familyCode, payload),
-  deleteRecord: (familyCode, id) => getActiveRepository().deleteRecord(familyCode, id),
+  deleteRecord: (familyCode, id, options) => getActiveRepository().deleteRecord(familyCode, id, options),
   addHeightRecord: (familyCode, payload) => getActiveRepository().addHeightRecord(familyCode, payload),
   deleteHeightRecord: (familyCode, id) => getActiveRepository().deleteHeightRecord(familyCode, id),
 

@@ -175,11 +175,26 @@ const MESSAGES = {
     'zh-TW': '請求包含不允許的額外欄位',
     en: 'Request contains disallowed extra fields',
     ja: '許可されていない項目が含まれています'
+  },
+  notFound: {
+    'zh-TW': '找不到請求的 API 資源',
+    en: 'Requested API endpoint not found',
+    ja: 'リクエストされた API エンドポイントが見つかりません'
+  },
+  pinRequiredForDelete: {
+    'zh-TW': '此成員受隱私密碼保護，請先驗證個人 4 位數密碼後再刪除',
+    en: 'This member is PIN-protected. Please verify the 4-digit PIN before deleting.',
+    ja: 'このメンバーはプライバシー PIN で保護されています。削除前に4桁の PIN を認証してください。'
+  },
+  healthDbUnavailable: {
+    'zh-TW': '資料庫連線暫時異常',
+    en: 'Database connectivity check failed',
+    ja: 'データベース接続チェックに失敗しました'
   }
 };
 
 // Zod 欄位錯誤訊息的多語對照（以中文主訊息作為鍵，回退至原訊息）
-const ZOD_MESSAGE_TRANSLATIONS = {
+export const ZOD_MESSAGE_TRANSLATIONS = {
   '頭像代碼不在允許清單中': { en: 'Invalid avatar ID', ja: '無効なアイコンIDです' },
   '隱私密碼須為 4 位數字': { en: 'Privacy PIN must be 4 digits', ja: 'プライバシー PIN は4桁の数字にしてください' },
   '目前密碼須為 4 位數字': { en: 'Current PIN must be 4 digits', ja: '現在の PIN は4桁の数字にしてください' },

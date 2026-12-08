@@ -313,7 +313,10 @@ function syncMemberLatestHeightInDataset(dataset, memberId) {
     dataset.heightRecords.filter((r) => r.member_id === memberId),
     'recorded_at'
   );
-  if (recs.length === 0) return;
+  if (recs.length === 0) {
+    member.height_cm = null;
+    return;
+  }
   const latestVal = Number(recs[recs.length - 1].height_cm);
   if (Number.isFinite(latestVal)) {
     member.height_cm = Number(latestVal.toFixed(1));
@@ -650,14 +653,23 @@ export const LocalRepository = {
     });
   },
 
-  async deleteMember(_familyCode, id) {
+  async deleteMember(_familyCode, id, { currentPin } = {}) {
     return withWriteLock(async () => {
       const dataset = await readDataset();
-      const before = dataset.members.length;
-      dataset.members = dataset.members.filter((m) => m.id !== id);
-      if (dataset.members.length === before) {
+      const target = dataset.members.find((m) => m.id === id);
+      if (!target) {
         throw new Error(t('api.notFound'));
       }
+      if (target.privacy_pin_hash) {
+        checkPinLockout(id);
+        const pinOk = await verifyLocalPinSecure(currentPin, target.privacy_pin_hash);
+        if (!pinOk) {
+          recordPinFailure(id);
+          throw new Error(t('pinModal.errIncorrect'));
+        }
+        clearPinFailure(id);
+      }
+      dataset.members = dataset.members.filter((m) => m.id !== id);
       dataset.records = dataset.records.filter((r) => r.member_id !== id);
       dataset.heightRecords = dataset.heightRecords.filter((r) => r.member_id !== id);
       dataset.targetHistory = dataset.targetHistory.filter((h) => h.member_id !== id);
@@ -722,14 +734,24 @@ export const LocalRepository = {
     });
   },
 
-  async deleteRecord(_familyCode, id) {
+  async deleteRecord(_familyCode, id, { currentPin } = {}) {
     return withWriteLock(async () => {
       const dataset = await readDataset();
-      const before = dataset.records.length;
-      dataset.records = dataset.records.filter((r) => r.id !== id);
-      if (dataset.records.length === before) {
+      const target = dataset.records.find((r) => r.id === id);
+      if (!target) {
         throw new Error(t('api.notFound'));
       }
+      const owner = dataset.members.find((m) => m.id === target.member_id);
+      if (owner?.privacy_pin_hash) {
+        checkPinLockout(owner.id);
+        const pinOk = await verifyLocalPinSecure(currentPin, owner.privacy_pin_hash);
+        if (!pinOk) {
+          recordPinFailure(owner.id);
+          throw new Error(t('pinModal.errIncorrect'));
+        }
+        clearPinFailure(owner.id);
+      }
+      dataset.records = dataset.records.filter((r) => r.id !== id);
       await writeDataset(dataset);
       return null;
     });
