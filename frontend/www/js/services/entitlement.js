@@ -7,7 +7,7 @@ const DEFAULT_EDITION_CONFIG = Object.freeze({
   edition: 'selfhost',
   appId: 'com.familyweight.app',
   appName: '家與毛孩成長誌',
-  appVersion: '2.20.0',
+  appVersion: '2.21.0',
   defaultStorageMode: 'cloud',
   cloudSyncBuiltIn: true,
   cloudProPlanned: false,

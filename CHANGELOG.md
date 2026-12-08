@@ -11,6 +11,7 @@
 
 | 日期 | 版本號 | 對應 Commit | 修改內容摘要 |
 | :--- | :--- | :--- | :--- |
+| 2026-12-08 | **v2.21.0** | `0b96960` | 全面後端安全加固、自動化測試與 Service 層架構重構：`scrypt` 改非同步消除事件迴圈阻塞，補齊 `PUT`/`DELETE` 全端點個人 PIN 驗證與 IPv6 安全限流（同步升級前端／離線版 `X-Privacy-Pin` 刪除保護）；新增 `fetchAllRows` 分批拉取突破 Supabase 1,000 筆上限、上游逾時、`SIGTERM` 優雅關機、JSON 404 與刪除最後一筆身高歸零；加入 `X-Request-Id`、`?deep=1` 就緒檢查、日誌脫敏與雲端預設停寫檔；補齊 `000_init_schema.sql` 並新增 `009_backend_optimization.sql`（覆蓋索引與原子排序 RPC）；抽離 DI Service 層並加入 `ETag` 304、零依賴 gzip、24h 過期清理節流與 18 項後端自動化測試 |
 | 2026-12-08 | **v2.20.0** | `0923435` | 全面前端架構重構與體驗／效能／可靠性升級：新增 `theme-boot.js` 消除深色模式首屏閃爍並清除 CSS／Chart.js 寫死色碼；以自訂無障礙彈窗 `#modal-confirm`（含背景捲動鎖定與鍵盤 Focus Trap）全面取代原生 `confirm()` 並補齊 ARIA 語意；新增 `AbortController` 15 秒請求逾時與寫入佇列指數退避重試；建立零依賴 Node 22 自動化測試與靜態安全稽核（34 項測試）；拆分 `i18n.js` 按需動態載入語系檔，以 Facade 模式模組化 `modals.js`（-96.6%）與 `charts.js`（-90.5%），並導入 O(1) Map 資料索引、Dirty-Tab 局部延遲渲染與 Chart.js 實例複用 |
 | 2026-12-08 | **v2.19.0** | `fd3c87f` | 雙版本（雲端版與離線單機版）全面新增 **WHO 0–19 歲小孩身高成長曲線指標計算功能**：內建男／女童 WHO 身高對年齡 LMS 參考表（0–5 歲同國健署兒童手冊並延伸至 19 歲），新增生理性別與父母身高欄位（附 `008_child_growth_fields.sql` 與本機 IndexedDB／JSON 備份還原支援），提供百分位／Z 分數／同齡 P50 差值／年化成長速率（`cm/年`）／遺傳目標身高分析卡、身高趨勢圖 WHO P3–P97 參考曲線疊加、長按點位與歷史紀錄百分位標註 |
 | 2026-11-26 | **v2.18.2** | `b9e6fa6` | 修正自用版（及無廣告狀態）底部導覽列下方殘留空隙：`.app-bottom-nav` 改為固定貼齊 `bottom: 0` 並改以內部 `padding-bottom: var(--safe-bottom)` 吸收安全區高度，僅於商店版實際顯示原生廣告時才套用 `html.has-ad-banner` 上移 |
@@ -76,6 +77,22 @@
 ---
 
 ## 各版本詳細變更紀錄
+
+### v2.21.0（2026-12-08）
+- **對應 Commit**：`0b96960`
+- **修改內容**：
+  - **Phase 1 — 資安加固、資料正確性與執行期穩定性（`security.js`、`rateLimit.js`、`cors.js`、`auth.js`、`supabase.js`、`env.js`、`server.js`、`dbQuery.js`、`errorHandler.js` 與前後端同步）**：
+    - `hashPrivacyPin`／`verifyPrivacyPin` 全面改為非同步 `promisify(crypto.scrypt)` 並限制輸入長度，徹底消除同步加密對 Node.js Event Loop 的阻塞風險。
+    - 補齊 `PUT /api/members/:id`、`DELETE /api/members/:id` 與 `DELETE /api/records/:id` 之個人 PIN 驗證與 `pinVerifyLimiter` 防暴力破解限流（採用 `express-rate-limit` v8 `ipKeyGenerator`＋資源 ID 分桶）；同步升級前端（`api.js`、`dataService.js`、`syncQueue.js`、`memberModal.js`）與離線儲存庫（`localRepository.js`），刪除受 PIN 保護成員前先引導解鎖並夾帶 `X-Privacy-Pin` Header；放寬 `apiLimiter` 至每 15 分鐘 240 次兼顧家用 NAT 多人批量記錄。
+    - 新增 `dbQuery.js` 實作 `fetchAllRows` 分批 `.range(from, to)` 讀取（徹底解除 Supabase PostgREST 預設 1,000 筆靜默截斷風險）、明確欄位白名單（全面移除 `select('*')`）及 5 分鐘 TTL 缺失欄位快取。
+    - 補齊 Supabase Server Client 10 秒上游逾時與關閉無用 Session 持久化、`server.js` 之 `SIGTERM`/`SIGINT` 優雅關機與未捕捉例外保護、統一三語 JSON `404` 處理器，以及刪除最後一筆身高紀錄時同步將 `members.height_cm` 重設為 `null`（雲端、離線與樂觀快取一致）。
+  - **Phase 2 — 可觀測性、SQL 一致化與零依賴後端自動化測試（`requestId.js`、`logger.js`、`requestLogger.js`、`health.routes.js`、`000_init_schema.sql`、`009_backend_optimization.sql`、`backend/tests/*`）**：
+    - 新增 `X-Request-Id` 貫穿所有請求與錯誤日誌；擴充日誌脫敏涵蓋 `pin|height|birth|note`，正式環境預設停用磁碟寫檔改輸出至 `stdout`；健康檢查支援 `GET /api/health?deep=1` 資料庫就緒檢測（異常回 `503`）。
+    - 於 `000_init_schema.sql` 補齊先前遺漏之 `target_weight_history` 表、RLS 與覆蓋索引；新增可選冪等遷移 `009_backend_optimization.sql`（覆蓋索引＋單交易原子排序 RPC `reorder_family_members`，未遷移環境自動無縫降級）。
+    - 建立零依賴 Node 22 後端自動化測試套件（4 檔共 18 項測試，含 `validation.js` 中文錯誤訊息 100% 三語翻譯靜態稽核與 DI MockSupabase 全路由整合測試），新增 `npm test` 與 `npm run check`。
+  - **Phase 3 — Service 分層重構、效能快取與種子資料（`services/{family,member,record}Service.js`、`compression.js`、`app.js`、`routes/*`、`seed.js`）**：
+    - 抽離支援依賴注入的 Service 層，將 `members.routes.js`（434 → 172 行，-60.4%）、`heightRecords.routes.js`（152 → 77 行）、`records.routes.js`（118 → 85 行）、`families.routes.js`（97 → 67 行）瘦身為純 HTTP 控制器。
+    - `GET /api/families/:familyCode/data` 導入弱 `ETag` + `If-None-Match`（命中回 `304 Not Modified`）與零依賴 `zlib` JSON gzip 壓縮（>= 1KB）；兩年過期體重清理加入每家庭 24 小時節流避免批量記錄重複觸發 `DELETE`；`seed.js` 新增學齡兒童成長資料與 12 個月身高紀錄。
 
 ### v2.20.0（2026-12-08）
 - **對應 Commit**：`0923435`
